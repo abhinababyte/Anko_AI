@@ -1,0 +1,226 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/noto-sans-bengali";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Shikkhok — warm editorial daylight theme.
+ * One action colour (cobalt) + semantic accents only:
+ *   terracotta = active misconception · emerald = mastered/retired · amber = Geniffy work in flight.
+ * shadcn/ui reads the standard variables below; our semantic ones are exposed as Tailwind colours.
+ */
+:root {
+  --background: #f5f1e8;
+  --foreground: #1c2230;
+  --card: #fffefb;
+  --card-foreground: #1c2230;
+  --popover: #ffffff;
+  --popover-foreground: #1c2230;
+  --primary: #2b44c4;
+  --primary-foreground: #ffffff;
+  --secondary: #ede7db;
+  --secondary-foreground: #1c2230;
+  --muted: #ede7db;
+  --muted-foreground: #5f6571;
+  --accent: #ede7db;
+  --accent-foreground: #1c2230;
+  --destructive: #b3263b;
+  --border: #e5ded1;
+  --input: #d6cdbd;
+  --ring: #2b44c4;
+  --radius: 0.75rem;
+
+  --paper: #f5f1e8;
+  --paper-2: #ede7db;
+  --line-2: #d6cdbd;
+  --ink-2: #3a4150;
+  --faint: #8a8e97;
+  --cobalt-ink: #1d2f93;
+  --cobalt-tint: #ebeefb;
+  --terra: #b4452a;
+  --terra-tint: #faece6;
+  --terra-line: #efcdbf;
+  --emerald: #1d7350;
+  --emerald-tint: #e5f2eb;
+  --emerald-line: #c3e0cf;
+  --amber: #9a600c;
+  --amber-tint: #fbf0dc;
+  --amber-line: #efd6a8;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-line-2: var(--line-2);
+  --color-ink-2: var(--ink-2);
+  --color-faint: var(--faint);
+  --color-cobalt-ink: var(--cobalt-ink);
+  --color-cobalt-tint: var(--cobalt-tint);
+  --color-terra: var(--terra);
+  --color-terra-tint: var(--terra-tint);
+  --color-terra-line: var(--terra-line);
+  --color-emerald: var(--emerald);
+  --color-emerald-tint: var(--emerald-tint);
+  --color-emerald-line: var(--emerald-line);
+  --color-amber: var(--amber);
+  --color-amber-tint: var(--amber-tint);
+  --color-amber-line: var(--amber-line);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-sans: "Plus Jakarta Sans Variable", "Noto Sans Bengali Variable", "Segoe UI", system-ui, -apple-system, "Nirmala UI",
+    sans-serif;
+  --font-bengali: "Noto Sans Bengali Variable", "Nirmala UI", "Vrinda", "Plus Jakarta Sans Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
+
+  --shadow-card: 0 1px 2px rgb(28 34 48 / 0.05), 0 8px 24px -12px rgb(28 34 48 / 0.18);
+  --shadow-float: 0 12px 40px -12px rgb(28 34 48 / 0.35), 0 2px 6px rgb(28 34 48 / 0.08);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 15px;
+    line-height: 1.55;
+    text-rendering: optimizeLegibility;
+  }
+  :lang(bn) {
+    font-family: var(--font-bengali);
+    line-height: 1.7;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    background: var(--cobalt-tint);
+  }
+}
+
+@layer utilities {
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .eyebrow {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+}
+
+/* code blocks used by the prompt / memory inspectors */
+.code-block {
+  background: #1c2230;
+  color: #e3e6ef;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  padding: 12px 14px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* worksheet paper */
+.worksheet :where(h1) {
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.worksheet:lang(bn) {
+  line-height: 1.8;
+}
+.ws-blank {
+  border-bottom: 1px solid var(--faint);
+  height: 30px;
+  margin-top: 6px;
+  max-width: 460px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* PRINT — body.print-worksheet prints ONLY #worksheetCard; answer key on a fresh page */
+@media print {
+  body {
+    background: #fff;
+    font-size: 11.5pt;
+  }
+  body.print-worksheet .print-hide,
+  body.print-worksheet header,
+  body.print-worksheet nav,
+  body.print-worksheet .worksheet-actions,
+  body.print-worksheet button,
+  body.print-worksheet [data-sonner-toaster] {
+    display: none !important;
+  }
+  body.print-worksheet #worksheetCard,
+  body.print-worksheet #worksheetCard .worksheet {
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    max-width: none !important;
+  }
+  body.print-worksheet .worksheet-stage {
+    background: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+  }
+  body.print-worksheet .app-shell {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  .ws-section {
+    break-inside: avoid;
+  }
+  .ws-answer-key {
+    break-before: page;
+    border-top: 0 !important;
+  }
+}
