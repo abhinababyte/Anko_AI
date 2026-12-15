@@ -3,7 +3,7 @@
 export type Lang = "en" | "bn";
 export type ChipLang = "en" | "bn" | "banglish";
 export type LlmMode = "gemini" | "openai" | "adaptive-local";
-export type TabId = "student" | "teacher" | "memory";
+export type Role = "student" | "teacher";
 
 export interface GeniffyStatus {
   configured: boolean;
@@ -62,8 +62,9 @@ export interface Bootstrap {
 export interface Me {
   authenticated: boolean;
   userId: string;
-  role: "student" | "teacher";
+  role: Role;
   displayName: string;
+  expiresAt?: string;
 }
 
 export interface UiMisconception {
@@ -236,10 +237,13 @@ export interface Drilldown {
     id: string;
     date: string;
     questionId: string;
+    topic?: string;
+    questionText?: string;
     answer: string;
     reasoning: string;
     correct: boolean;
     misconceptionId: string | null;
+    memoryStatus?: string;
   }>;
   observations: Array<{ id: string; misconceptionId: string; note: string; createdAt: string; date?: string; memoryStatus: string }>;
 }
@@ -248,6 +252,7 @@ export interface DrillRow {
   misconceptionId: string;
   titleEn: string;
   titleBn: string;
+  topic?: string;
   status: "active" | "mastered";
   streak: number;
   required: number;
@@ -255,6 +260,11 @@ export interface DrillRow {
   firstSeenDate: string;
   lastReasoning: string;
   masteredDate?: string;
+}
+
+export interface ReopenResponse {
+  observation: { id: string; misconceptionId: string; note: string; memoryStatus: string };
+  student: Drilldown;
 }
 
 export interface Worksheet {
@@ -315,4 +325,11 @@ export interface Inspection {
 export interface CorrectResponse {
   result: { id: number; corrected: boolean; missing: boolean; failed: { error: string } | null };
   inspection: Inspection;
+}
+
+export interface ForgetResponse {
+  forgotten: boolean;
+  studentId: string;
+  space: string;
+  geniffyForgotten: boolean;
 }

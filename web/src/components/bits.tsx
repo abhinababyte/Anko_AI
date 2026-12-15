@@ -1,46 +1,48 @@
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Tone = "neutral" | "ok" | "warn" | "err" | "active" | "mastered" | "flight" | "cobalt";
 
 const toneClass: Record<Tone, string> = {
-  neutral: "bg-paper-2 text-ink-2",
-  ok: "bg-emerald-tint text-emerald",
-  warn: "bg-amber-tint text-amber",
-  err: "bg-[#fbe8eb] text-destructive",
-  active: "bg-terra-tint text-terra",
-  mastered: "bg-emerald-tint text-emerald",
-  flight: "bg-amber-tint text-amber",
-  cobalt: "bg-cobalt-tint text-cobalt-ink",
+  neutral: "bg-paper-2 text-ink-2 border border-border",
+  ok: "bg-emerald-tint text-emerald border border-emerald-line",
+  warn: "bg-amber-tint text-terra border border-amber-line",
+  err: "bg-[#FEE2E2] text-destructive border border-[#FECACA]",
+  active: "bg-amber-tint text-terra border border-amber-line",
+  mastered: "bg-emerald-tint text-emerald border border-emerald-line",
+  flight: "bg-amber-tint text-terra border border-amber-line",
+  cobalt: "bg-cobalt-tint text-cobalt-ink border border-teal-line",
 };
 
-/** Small rounded label; colour always paired with text, never colour alone. */
+/** Crisp editorial tag; subtle architectural border + tint, never heavy bubble bloat. */
 export function Tag({ tone = "neutral", children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
   return (
-    <span className={cn("tnum inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[0.7rem] font-bold whitespace-nowrap", toneClass[tone], className)}>
+    <span className={cn("tnum inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2 py-0.5 text-[0.69rem] font-semibold whitespace-nowrap", toneClass[tone], className)}>
       {children}
     </span>
   );
 }
 
-/** Topbar status pill with a leading dot. */
+/** Topbar status indicator with a semantic dot. */
 export function StatusPill({ tone, children, title }: { tone: "ok" | "warn" | "neutral" | "err"; children: ReactNode; title?: string }) {
-  const dot = { ok: "bg-emerald", warn: "bg-amber", neutral: "bg-faint", err: "bg-destructive" }[tone];
+  const dot = { ok: "bg-primary", warn: "bg-amber", neutral: "bg-faint", err: "bg-destructive" }[tone];
   return (
-    <span title={title} className="inline-flex items-center gap-1.5 rounded-full border border-line-2 bg-card px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-ink-2">
-      <span aria-hidden="true" className={cn("size-1.5 rounded-full", dot)} />
+    <span title={title} className="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-white px-2.5 text-[0.72rem] font-semibold whitespace-nowrap text-ink-2">
+      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", dot)} />
       {children}
     </span>
   );
 }
 
-/** Card section title row. */
-export function SectionTitle({ eyebrow, title, children, className }: { eyebrow?: string; title: ReactNode; children?: ReactNode; className?: string }) {
+/** Editorial section heading row using Fraunces display typography. */
+export function SectionTitle({ title, subtitle, children, className }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2", className)}>
+    <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5", className)}>
       <div className="min-w-0 flex-1">
-        {eyebrow && <div className="eyebrow mb-1 text-muted-foreground">{eyebrow}</div>}
-        <h2 className="text-lg font-bold tracking-[-0.015em]">{title}</h2>
+        <h2 className="font-editorial text-[1.28rem] leading-tight font-semibold tracking-[-0.02em] text-foreground">{title}</h2>
+        {subtitle && <p className="mt-1 max-w-[64ch] text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {children}
     </div>
@@ -48,11 +50,11 @@ export function SectionTitle({ eyebrow, title, children, className }: { eyebrow?
 }
 
 /** Empty state for lists. */
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-[10px] border border-dashed border-line-2 p-4 text-center text-sm text-faint">{children}</p>;
+export function Empty({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("rounded-[10px] border border-dashed border-line-2 bg-paper/70 p-4 text-center text-sm text-muted-foreground", className)}>{children}</p>;
 }
 
-/** Inline list item with a left semantic accent. */
+/** Clean bordered list row on paper (single border elevation, zero side-stripe hacks). */
 export function ItemCard({
   accent = "terra",
   dashed,
@@ -64,13 +66,19 @@ export function ItemCard({
   children: ReactNode;
   className?: string;
 }) {
-  const bar = { terra: "before:bg-terra", emerald: "before:bg-emerald", amber: "before:bg-amber", line: "before:bg-line-2" }[accent];
+  const borderColor = {
+    terra: "border-amber-line bg-[#FEF8EC]",
+    amber: "border-amber-line bg-[#FEF8EC]",
+    emerald: "border-emerald-line bg-[#E6F3F2]/55",
+    line: "border-border bg-white",
+  }[accent];
+
   return (
     <div
       className={cn(
-        "relative flex min-w-0 flex-col gap-1 rounded-[10px] border bg-white px-3 py-2.5 [overflow-wrap:anywhere] before:absolute before:top-2.5 before:bottom-2.5 before:-left-px before:w-[3px] before:rounded-r-[3px]",
-        bar,
-        dashed && "border-dashed border-emerald-line bg-transparent",
+        "flex min-w-0 flex-col gap-1 rounded-[10px] border px-3.5 py-2.5 [overflow-wrap:anywhere]",
+        borderColor,
+        dashed && "border-dashed bg-white/80",
         className
       )}
     >
@@ -84,5 +92,40 @@ export function Kbd({ children }: { children: ReactNode }) {
     <kbd className="rounded-[5px] border border-line-2 bg-white px-1.5 font-mono text-[0.68rem] font-medium text-muted-foreground shadow-[0_1px_0_var(--line-2)]">
       {children}
     </kbd>
+  );
+}
+
+export function Code({ children }: { children: ReactNode }) {
+  return <code className="rounded bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8em] text-foreground [overflow-wrap:anywhere]">{children}</code>;
+}
+
+/** Consistent inline error banner with optional retry button. */
+export function ErrorBanner({
+  message,
+  onRetry,
+  retryLabel = "Retry",
+  className,
+}: {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn("flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-sm font-semibold text-destructive", className)}
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+        <span className="[overflow-wrap:anywhere]">{message}</span>
+      </span>
+      {onRetry && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry} className="border-[#FECACA] bg-white text-destructive hover:bg-white/90">
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+          {retryLabel}
+        </Button>
+      )}
+    </div>
   );
 }

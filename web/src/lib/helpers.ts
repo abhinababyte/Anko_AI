@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Lang } from "./types";
+import type { BootstrapStudent, Lang } from "./types";
 
-/** YYYY-MM-DD plus n days (UTC calendar arithmetic, same as the original demo button). */
+/** YYYY-MM-DD plus n days (UTC calendar arithmetic). */
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -13,12 +13,23 @@ export function shortDate(iso: string | null | undefined): string {
 }
 
 /** Read text aloud with the browser's speech synthesis (en-IN / bn-IN). */
-export function speak(text: string, lang: Lang) {
-  if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+export function speak(text: string, lang: Lang, onEnd?: () => void) {
+  if (!text || typeof window === "undefined" || !("speechSynthesis" in window)) return false;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = lang === "bn" ? "bn-IN" : "en-IN";
+  if (onEnd) {
+    u.onend = onEnd;
+    u.onerror = onEnd;
+  }
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(u);
+  return true;
+}
+
+export function stopSpeaking() {
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
 }
 
 export function useMediaQuery(query: string): boolean {
@@ -34,3 +45,19 @@ export function useMediaQuery(query: string): boolean {
 }
 
 export const errorMessage = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Resolve a typed student ID or name against the bootstrap roster.
+ * Falls back to the trimmed lowercase input so unknown IDs reach `/api/auth/login` for server 401 validation.
+ */
+export function resolveStudentInput(raw: string, students: BootstrapStudent[]): string {
+  const q = raw.trim().toLowerCase();
+  if (!q) return "";
+  const exactId = students.find((s) => s.id.toLowerCase() === q);
+  if (exactId) return exactId.id;
+  const exactName = students.find((s) => s.name.toLowerCase() === q);
+  if (exactName) return exactName.id;
+  const firstMatches = students.filter((s) => s.name.split(" ")[0]?.toLowerCase() === q);
+  if (firstMatches.length === 1) return firstMatches[0]!.id;
+  return q;
+}

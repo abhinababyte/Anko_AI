@@ -1,19 +1,59 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { api, fetchMe, loginUser, logoutUser, setUnauthorizedHandler } from "@/lib/api";
+import { stopSpeaking } from "@/lib/helpers";
 import { translate, type I18nKey } from "@/lib/i18n";
-import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, TabId } from "@/lib/types";
+import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, Me, Role } from "@/lib/types";
 
-/** Demo defaults kept identical to the original app.js. */
+export interface StudentStepperBridge {
+  steps: {
+    save: "done" | "active" | "";
+    return: "done" | "active" | "";
+    retrieve: "done" | "active" | "";
+    master: "done" | "active" | "";
+  };
+  isArjun: boolean;
+  trapHint?: string;
+  busy: boolean;
+  onFillWrong: () => void;
+  onAdvance: () => void;
+  onFillRight: () => void;
+  onReset: () => void;
+}
+
+export class RoleMismatchError extends Error {
+  constructor(
+    readonly actualRole: Role,
+    readonly expectedRole: Role
+  ) {
+    super(`Signed-in role (${actualRole}) does not match ${expectedRole}`);
+  }
+}
+
+/** Demo defaults kept identical to the cohort seed reference window. */
 export const DEMO_START_DATE = "2026-12-10";
 
 interface AppState {
   lang: Lang;
   setLang: (l: Lang) => void;
   t: (key: I18nKey) => string;
-  tab: TabId;
-  setTab: (t: TabId) => void;
-  studentId: string;
-  setStudentId: (id: string) => void;
+
+  // Auth & Role isolation
+  user: Me | null;
+  authLoading: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
+  signIn: (userId: string, expectedRole?: Role) => Promise<Me>;
+  signOut: () => Promise<void>;
+
+  // Bootstrap & Environment status
+  bootstrap: Bootstrap | null;
+  reloadBootstrap: () => Promise<void>;
+  geniffy: GeniffyStatus | null;
+  setGeniffy: (g: GeniffyStatus) => void;
+  llmMode: LlmMode;
+  bootError: string | null;
+
+  // Student session controls
   topic: string;
   setTopic: (t: string) => void;
   sessionDate: string;
@@ -22,34 +62,62 @@ interface AppState {
   setMemoryEnabled: (on: boolean) => void;
   chipLang: ChipLang | null;
   setChipLang: (l: ChipLang | null) => void;
-  bootstrap: Bootstrap | null;
-  reloadBootstrap: () => Promise<void>;
-  geniffy: GeniffyStatus | null;
-  setGeniffy: (g: GeniffyStatus) => void;
-  llmMode: LlmMode;
-  /** bump to force the student tab to reopen its session */
   sessionNonce: number;
   refreshSession: () => void;
+  memoryVaultOpen: boolean;
+  setMemoryVaultOpen: (open: boolean) => void;
+
+  // Teacher view coordination (used by command palette as well)
+  teacherFilter: string;
+  setTeacherFilter: (f: string) => void;
+  teacherDrillId: string | null;
+  setTeacherDrillId: (id: string | null) => void;
+
+  // Global quick actions
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
-  bootError: string | null;
+
+  // Compact header demo stepper bridge for Student workspace
+  studentStepper: StudentStepperBridge | null;
+  setStudentStepper: (stepper: StudentStepperBridge | null) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>("en");
-  const [tab, setTab] = useState<TabId>("student");
-  const [studentId, setStudentId] = useState("arjun");
+  const [user, setUser] = useState<Me | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
+  const [geniffy, setGeniffy] = useState<GeniffyStatus | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
+
   const [topic, setTopic] = useState("auto");
   const [sessionDate, setSessionDate] = useState(DEMO_START_DATE);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [chipLang, setChipLang] = useState<ChipLang | null>(null);
-  const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
-  const [geniffy, setGeniffy] = useState<GeniffyStatus | null>(null);
   const [sessionNonce, setSessionNonce] = useState(0);
+  const [memoryVaultOpen, setMemoryVaultOpen] = useState(false);
+
+  const [teacherFilter, setTeacherFilter] = useState("all");
+  const [teacherDrillId, setTeacherDrillId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [studentStepper, setStudentStepper] = useState<StudentStepperBridge | null>(null);
+
+  const resetWorkspaceState = useCallback(() => {
+    stopSpeaking();
+    setTopic("auto");
+    setSessionDate(DEMO_START_DATE);
+    setMemoryEnabled(true);
+    setChipLang(null);
+    setMemoryVaultOpen(false);
+    setTeacherFilter("all");
+    setTeacherDrillId(null);
+    setPaletteOpen(false);
+    setStudentStepper(null);
+  }, []);
 
   const reloadBootstrap = useCallback(async () => {
     try {
@@ -63,22 +131,88 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void reloadBootstrap();
+    const controller = new AbortController();
+    let active = true;
+
+    async function init() {
+      try {
+        const [meResult] = await Promise.allSettled([fetchMe(controller.signal), reloadBootstrap()]);
+        if (!active) return;
+        if (meResult.status === "fulfilled") {
+          setUser(meResult.value);
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+
+    void init();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [reloadBootstrap]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      resetWorkspaceState();
+      setAuthNotice(translate(lang, "sessionExpiredNotice"));
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [lang, resetWorkspaceState]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  const signIn = useCallback(
+    async (userId: string, expectedRole?: Role) => {
+      const me = await loginUser(userId);
+      if (expectedRole && me.role !== expectedRole) {
+        await logoutUser().catch(() => {});
+        throw new RoleMismatchError(me.role, expectedRole);
+      }
+      resetWorkspaceState();
+      setAuthNotice(null);
+      setUser(me);
+      return me;
+    },
+    [resetWorkspaceState]
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      await logoutUser();
+    } catch {
+      // Clear local session state even if network is flaky
+    }
+    setUser(null);
+    resetWorkspaceState();
+    setAuthNotice(null);
+  }, [resetWorkspaceState]);
+
+  const t = useCallback((key: I18nKey) => translate(lang, key), [lang]);
+  const refreshSession = useCallback(() => setSessionNonce((n) => n + 1), []);
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+
   const value = useMemo<AppState>(
     () => ({
       lang,
       setLang,
-      t: (key) => translate(lang, key),
-      tab,
-      setTab,
-      studentId,
-      setStudentId,
+      t,
+      user,
+      authLoading,
+      authNotice,
+      clearAuthNotice,
+      signIn,
+      signOut,
+      bootstrap,
+      reloadBootstrap,
+      geniffy,
+      setGeniffy,
+      llmMode: bootstrap?.llmMode ?? "adaptive-local",
+      bootError,
       topic,
       setTopic,
       sessionDate,
@@ -87,18 +221,44 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setMemoryEnabled,
       chipLang,
       setChipLang,
+      sessionNonce,
+      refreshSession,
+      memoryVaultOpen,
+      setMemoryVaultOpen,
+      teacherFilter,
+      setTeacherFilter,
+      teacherDrillId,
+      setTeacherDrillId,
+      paletteOpen,
+      setPaletteOpen,
+      studentStepper,
+      setStudentStepper,
+    }),
+    [
+      lang,
+      t,
+      user,
+      authLoading,
+      authNotice,
+      clearAuthNotice,
+      signIn,
+      signOut,
       bootstrap,
       reloadBootstrap,
       geniffy,
-      setGeniffy,
-      llmMode: bootstrap?.llmMode ?? "adaptive-local",
-      sessionNonce,
-      refreshSession: () => setSessionNonce((n) => n + 1),
-      paletteOpen,
-      setPaletteOpen,
       bootError,
-    }),
-    [lang, tab, studentId, topic, sessionDate, memoryEnabled, chipLang, bootstrap, reloadBootstrap, geniffy, sessionNonce, paletteOpen, bootError]
+      topic,
+      sessionDate,
+      memoryEnabled,
+      chipLang,
+      sessionNonce,
+      refreshSession,
+      memoryVaultOpen,
+      teacherFilter,
+      teacherDrillId,
+      paletteOpen,
+      studentStepper,
+    ]
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
