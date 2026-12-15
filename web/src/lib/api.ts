@@ -10,12 +10,22 @@ export class ApiError extends Error {
   }
 }
 
-/** JSON fetch with the HttpOnly session cookie (same-origin). Throws ApiError on non-2xx. */
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Register a callback invoked when an authenticated route returns 401. */
+export function setUnauthorizedHandler(fn: (() => void) | null) {
+  unauthorizedHandler = fn;
+}
+
+/**
+ * JSON / FormData fetch with HttpOnly session cookies (`credentials: "include"`).
+ * Throws ApiError on non-2xx responses.
+ */
 export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
   const res = await fetch(url, {
-    credentials: "same-origin",
     ...init,
+    credentials: "include",
     headers: isForm ? init.headers : { "Content-Type": "application/json", ...init.headers },
   });
   const text = await res.text();
@@ -26,54 +36,36 @@ export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
     data = text;
   }
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith("/api/auth/")) {
+      unauthorizedHandler?.();
+    }
     const b = (data ?? {}) as { error?: string; message?: string };
     throw new ApiError(b.message || b.error || `Request failed (${res.status})`, res.status, data);
   }
   return data as T;
 }
 
-export const postJson = <T>(url: string, body: unknown = {}) => api<T>(url, { method: "POST", body: JSON.stringify(body) });
+export const postJson = <T>(url: string, body: unknown = {}, init: RequestInit = {}) =>
+  api<T>(url, { ...init, method: "POST", body: JSON.stringify(body) });
 
-/*
- * The demo signs in as one user at a time (a student, or "teacher") with a signed HttpOnly cookie.
- * ensureAuth() makes sure the cookie belongs to `userId` before a request, and serialises switches
- * so a student request never races a teacher login.
- */
-let currentUid: string | null = null;
-let chain: Promise<unknown> = Promise.resolve();
-
-export function ensureAuth(userId: string): Promise<void> {
-  const run = chain.then(async () => {
-    if (currentUid === userId) return;
-    try {
-      const me = await api<Me>("/api/auth/me");
-      currentUid = me.userId;
-      if (me.userId === userId) return;
-    } catch {
-      // 401: not signed in yet
-    }
-    await postJson<Me>("/api/auth/login", { userId });
-    currentUid = userId;
-  });
-  chain = run.catch(() => {});
-  return run;
-}
-
-/** Call after a request reports 401/403, so the next ensureAuth re-checks the cookie. */
-export function forgetAuthCache() {
-  currentUid = null;
-}
-
-export async function asUser<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-  await ensureAuth(userId);
+/** Check the active cookie session. Returns null when unauthenticated (401). */
+export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
   try {
-    return await fn();
+    return await api<Me>("/api/auth/me", { signal });
   } catch (err) {
-    if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-      forgetAuthCache();
-      await ensureAuth(userId);
-      return fn();
+    if (err instanceof ApiError && err.status === 401) {
+      return null;
     }
     throw err;
   }
+}
+
+/** Sign in as an allowlisted student or teacher, setting the HttpOnly cookie. */
+export function loginUser(userId: string): Promise<Me> {
+  return postJson<Me>("/api/auth/login", { userId: userId.trim().toLowerCase() });
+}
+
+/** Clear the HttpOnly session cookie. */
+export async function logoutUser(): Promise<void> {
+  await postJson<{ ok: boolean }>("/api/auth/logout");
 }

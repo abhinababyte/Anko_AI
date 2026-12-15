@@ -4,48 +4,60 @@
 @import "@fontsource-variable/jetbrains-mono";
 
 /*
- * Shikkhok — warm editorial daylight theme.
- * One action colour (cobalt) + semantic accents only:
- *   terracotta = active misconception · emerald = mastered/retired · amber = Geniffy work in flight.
- * shadcn/ui reads the standard variables below; our semantic ones are exposed as Tailwind colours.
+ * Shikkhok — Warm Cotton Paper & Swiss Math Notebook palette (strictly light-colored).
+ *   #FBF9F5 warm cotton paper canvas
+ *   #FFFFFF elevated workspace & focal math cards
+ *   #F3EFE6 recessed inset wells & margin tracks
+ *   #E5DFD3 fine 1px Swiss hairline rules
+ *   #14171A deep ink charcoal typography
+ *   #0D6E6E deep academic teal primary actions & mastery
+ *   #D97706 / #B45309 warm terracotta-amber past-mistake highlights
  */
 :root {
-  --background: #f5f1e8;
-  --foreground: #1c2230;
-  --card: #fffefb;
-  --card-foreground: #1c2230;
+  --background: #fbf9f5;
+  --foreground: #14171a;
+  --card: #f3efe6;
+  --card-foreground: #14171a;
   --popover: #ffffff;
-  --popover-foreground: #1c2230;
-  --primary: #2b44c4;
+  --popover-foreground: #14171a;
+  --primary: #0d6e6e;
   --primary-foreground: #ffffff;
-  --secondary: #ede7db;
-  --secondary-foreground: #1c2230;
-  --muted: #ede7db;
-  --muted-foreground: #5f6571;
+  --secondary: #f3efe6;
+  --secondary-foreground: #14171a;
+  --muted: #f3efe6;
+  --muted-foreground: #525963;
   --accent: #ede7db;
-  --accent-foreground: #1c2230;
-  --destructive: #b3263b;
-  --border: #e5ded1;
-  --input: #d6cdbd;
-  --ring: #2b44c4;
+  --accent-foreground: #14171a;
+  --destructive: #b91c1c;
+  --border: #e5dfd3;
+  --input: #d6cebf;
+  --ring: #0d6e6e;
   --radius: 0.75rem;
 
-  --paper: #f5f1e8;
-  --paper-2: #ede7db;
-  --line-2: #d6cdbd;
-  --ink-2: #3a4150;
-  --faint: #8a8e97;
-  --cobalt-ink: #1d2f93;
-  --cobalt-tint: #ebeefb;
-  --terra: #b4452a;
-  --terra-tint: #faece6;
-  --terra-line: #efcdbf;
-  --emerald: #1d7350;
-  --emerald-tint: #e5f2eb;
-  --emerald-line: #c3e0cf;
-  --amber: #9a600c;
-  --amber-tint: #fbf0dc;
-  --amber-line: #efd6a8;
+  --paper: #fbf9f5;
+  --paper-2: #f3efe6;
+  --paper-sheet: #ffffff;
+  --chalkboard: #14171a;
+  --line-2: #d6cebf;
+  --ink-2: #3a4048;
+  --faint: #6b727c;
+
+  /* Semantic tokens mapped across existing utilities */
+  --cobalt-ink: #0a5555;
+  --cobalt-tint: #e6f3f2;
+  --teal-line: #b4dada;
+
+  --terra: #b45309;
+  --terra-tint: #fef8ec;
+  --terra-line: #f5d69e;
+
+  --emerald: #0d6e6e;
+  --emerald-tint: #e6f3f2;
+  --emerald-line: #b4dada;
+
+  --amber: #d97706;
+  --amber-tint: #fef8ec;
+  --amber-line: #f5d69e;
 }
 
 @theme inline {
@@ -70,11 +82,14 @@
 
   --color-paper: var(--paper);
   --color-paper-2: var(--paper-2);
+  --color-paper-sheet: var(--paper-sheet);
+  --color-chalkboard: var(--chalkboard);
   --color-line-2: var(--line-2);
   --color-ink-2: var(--ink-2);
   --color-faint: var(--faint);
   --color-cobalt-ink: var(--cobalt-ink);
   --color-cobalt-tint: var(--cobalt-tint);
+  --color-teal-line: var(--teal-line);
   --color-terra: var(--terra);
   --color-terra-tint: var(--terra-tint);
   --color-terra-line: var(--terra-line);
@@ -90,13 +105,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --font-sans: "Plus Jakarta Sans Variable", "Noto Sans Bengali Variable", "Segoe UI", system-ui, -apple-system, "Nirmala UI",
-    sans-serif;
-  --font-bengali: "Noto Sans Bengali Variable", "Nirmala UI", "Vrinda", "Plus Jakarta Sans Variable", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
+  --font-display: "Fraunces", "Noto Sans Bengali", "Noto Sans Bengali Variable", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", "Plus Jakarta Sans Variable", "Noto Sans Bengali", "Noto Sans Bengali Variable", "Segoe UI", system-ui, sans-serif;
+  --font-bengali: "Noto Sans Bengali", "Noto Sans Bengali Variable", "Nirmala UI", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
 
-  --shadow-card: 0 1px 2px rgb(28 34 48 / 0.05), 0 8px 24px -12px rgb(28 34 48 / 0.18);
-  --shadow-float: 0 12px 40px -12px rgb(28 34 48 / 0.35), 0 2px 6px rgb(28 34 48 / 0.08);
+  --shadow-card: 0 1px 2px rgb(20 23 26 / 0.04), 0 8px 22px -12px rgb(20 23 26 / 0.09);
+  --shadow-float: 0 14px 36px -12px rgb(20 23 26 / 0.14), 0 2px 6px rgb(20 23 26 / 0.06);
 }
 
 @layer base {
@@ -105,6 +120,7 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
@@ -114,7 +130,7 @@
   }
   :lang(bn) {
     font-family: var(--font-bengali);
-    line-height: 1.7;
+    line-height: 1.72;
   }
   h1,
   h2,
@@ -126,41 +142,99 @@
     text-wrap: pretty;
   }
   ::selection {
-    background: var(--cobalt-tint);
+    background: var(--amber-tint);
+    color: var(--foreground);
   }
 }
 
 @layer utilities {
+  .font-editorial {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+  }
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+  .marginalia {
+    font-family: var(--font-mono);
+    font-size: 0.69rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--muted-foreground);
+  }
   .eyebrow {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.11em;
     text-transform: uppercase;
+  }
+  /* Subtle radial-faded 24px Swiss math-notebook dot grid */
+  .math-dot-grid {
+    background-image: radial-gradient(rgb(220 213 199 / 0.35) 1.15px, transparent 1.15px);
+    background-size: 24px 24px;
+    -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
+    mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
+  }
+  /* Subtle ruled notebook background for problem workspaces */
+  .notebook-paper {
+    background-color: var(--paper-sheet);
+    background-image: linear-gradient(to bottom, transparent 31px, rgb(229 223 211 / 0.35) 32px);
+    background-size: 100% 32px;
+  }
+  /* Tactile hover lift (2px, no tilt) */
+  .card-lift {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, background-color 180ms ease;
+  }
+  .card-lift:hover {
+    transform: translateY(-2px);
+  }
+  .card-lift:active {
+    transform: translateY(0) scale(0.98);
   }
 }
 
-/* code blocks used by the prompt / memory inspectors */
+/* Accessible skip link: reaches focus first, visible immediately when tabbed */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 16px;
+  z-index: 100;
+  border-radius: 8px;
+  background: var(--chalkboard);
+  color: var(--paper);
+  padding: 10px 16px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-float);
+  transition: top 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.skip-link:focus-visible {
+  top: 14px;
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Strictly light recessed inset well for syllabus & memory inspection excerpts */
 .code-block {
-  background: #1c2230;
-  color: #e3e6ef;
+  background: var(--paper-2);
+  color: var(--foreground);
+  border: 1px solid var(--border);
   font-family: var(--font-mono);
   font-size: 0.75rem;
   line-height: 1.6;
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: 10px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 260px;
+  max-height: 240px;
   overflow: auto;
 }
 
-/* worksheet paper */
+/* Worksheet paper */
 .worksheet :where(h1) {
-  font-size: 1.45rem;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .worksheet:lang(bn) {
@@ -180,6 +254,7 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
