@@ -302,7 +302,7 @@ export function TutorCard({
 
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
                 <span className="text-xs font-medium text-muted-foreground">{memoryEnabled ? t("saveOn") : t("saveOff")}</span>
-                <Button type="submit" className="h-9 w-full px-5 sm:w-auto" disabled={submitting || !q}>
+                <Button type="submit" className="h-9 w-full px-5 sm:w-auto" disabled={submitting || loading || !q}>
                   {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
                   {submitting ? t("saving") : memoryEnabled ? t("submit") : t("submitOff")}
                 </Button>

@@ -210,6 +210,19 @@ await test("1. auth: signing, tamper rejection, allowlist, cross-student isolati
 
     const me = await json(fetch(`${base}/api/auth/me`, { headers: { cookie: arjunCookie } }));
     assert.equal(me.userId, "arjun");
+    assert.equal((await fetch(`${base}/api/auth/me`)).status, 401, "/me still 401 without a cookie");
+
+    // /session: the UI's boot probe answers 200 when signed out (no console error), same identity rules
+    const anon = await fetch(`${base}/api/auth/session`);
+    assert.equal(anon.status, 200);
+    assert.deepEqual(await anon.json(), { authenticated: false });
+    const sess = await json(fetch(`${base}/api/auth/session`, { headers: { cookie: arjunCookie } }));
+    assert.equal(sess.authenticated, true);
+    assert.equal(sess.userId, "arjun");
+    const forged = await fetch(`${base}/api/auth/session`, { headers: { cookie: `${arjunCookie.slice(0, -2)}xx` } });
+    assert.equal(forged.status, 200);
+    assert.equal(((await forged.json()) as { authenticated: boolean }).authenticated, false, "tampered cookie is not a session");
+    assert.match(forged.headers.get("set-cookie") ?? "", /Max-Age=0|Expires=/i, "tampered cookie is cleared");
 
     // Attempt to spoof priya via body/query must be ignored
     const post = await fetch(`${base}/api/memory/attempt?userId=priya`, {

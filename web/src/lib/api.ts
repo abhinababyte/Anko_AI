@@ -48,10 +48,15 @@ export async function api<T>(url: string, init: RequestInit = {}): Promise<T> {
 export const postJson = <T>(url: string, body: unknown = {}, init: RequestInit = {}) =>
   api<T>(url, { ...init, method: "POST", body: JSON.stringify(body) });
 
-/** Check the active cookie session. Returns null when unauthenticated (401). */
+/**
+ * Check the active cookie session. Returns null when signed out.
+ * Uses /api/auth/session, which answers 200 { authenticated: false } instead of a 401,
+ * so a first visit doesn't log a failed request in the console.
+ */
 export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
   try {
-    return await api<Me>("/api/auth/me", { signal });
+    const me = await api<Me | { authenticated: false }>("/api/auth/session", { signal });
+    return me.authenticated ? (me as Me) : null;
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       return null;

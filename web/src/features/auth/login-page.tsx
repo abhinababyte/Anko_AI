@@ -12,7 +12,7 @@ import { errorMessage, resolveStudentInput } from "@/lib/helpers";
 import type { BootstrapStudent, Lang, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { RoleMismatchError, useApp } from "@/state/app-state";
-import { MemoryPolyhedron } from "./memory-polyhedron";
+import { LazyMemoryPolyhedron } from "./lazy-polyhedron";
 import { MemoryTraceCard } from "./memory-trace-card";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -201,7 +201,7 @@ export function LoginPage() {
               transition={{ duration: 0.34, delay: 0.05, ease: EASE }}
               className="flex items-center justify-center"
             >
-              <MemoryPolyhedron lang={lang} activeStageIndex={traceStageIndex} />
+              <LazyMemoryPolyhedron lang={lang} activeStageIndex={traceStageIndex} />
             </motion.div>
           </div>
 

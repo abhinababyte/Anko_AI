@@ -11,7 +11,8 @@ export default defineConfig({
     outDir: "../public",
     emptyOutDir: true,
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    // the largest chunk is three.js, lazy-loaded only on the login page (~245 kB gzip)
+    chunkSizeWarningLimit: 1000,
   },
   server: {
     port: 5173,

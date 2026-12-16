@@ -45,7 +45,7 @@ export function MemoryVaultSheet({
   onForget: () => Promise<void>;
   forgetting: boolean;
 }) {
-  const { setGeniffy } = useApp();
+  const { setGeniffy, llmMode } = useApp();
   const wide = useMediaQuery("(min-width: 900px)");
   const [data, setData] = useState<Inspection | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -108,7 +108,8 @@ export function MemoryVaultSheet({
 
           {/* Header */}
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-2 bg-paper-2 px-5 py-4 sm:px-6">
-            <div className="min-w-0 flex-1">
+            {/* min width: on phones the actions wrap below the title instead of squeezing it */}
+            <div className="min-w-[min(100%,15rem)] flex-1">
               <Drawer.Title className="font-editorial text-xl font-semibold tracking-[-0.015em]">
                 Memory Vault · {data?.student.name ?? studentId}
               </Drawer.Title>
@@ -136,7 +137,7 @@ export function MemoryVaultSheet({
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Forget {studentId}?</AlertDialogTitle>
+                    <AlertDialogTitle>Forget {data?.student.name ?? studentId}?</AlertDialogTitle>
                     <AlertDialogDescription>
                       This permanently erases the space <code className="font-mono">{data?.student.space ?? `student_${studentId}`}</code> and this student's local history.
                       The shared batch syllabus is not touched. This cannot be undone.
@@ -165,7 +166,7 @@ export function MemoryVaultSheet({
               <Chip tone={g?.configured ? "ok" : "warn"}>
                 {g ? (g.configured ? `Synced${status?.region ? ` (${status.region})` : ""}` : "Saved locally") : "Checking…"}
               </Chip>
-              <Chip>{data ? ENGINE[data.llmMode] : "Bilingual engine"}</Chip>
+              <Chip>{ENGINE[data?.llmMode ?? llmMode]}</Chip>
               <span className="min-w-0 font-mono text-[0.7rem] text-muted-foreground [overflow-wrap:anywhere]">{data ? audit : ""}</span>
             </div>
 

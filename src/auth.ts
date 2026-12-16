@@ -235,15 +235,28 @@ export function authRouter(): Router {
     res.json({ ok: true });
   });
 
+  const meBody = ({ uid, role, exp }: SessionClaims) => ({
+    authenticated: true,
+    userId: uid,
+    role,
+    displayName: DISPLAY_NAMES[uid] ?? uid,
+    expiresAt: new Date(exp * 1000).toISOString(),
+  });
+
   r.get("/me", requireAuth, (req, res) => {
-    const { uid, role, exp } = req.auth!;
-    res.json({
-      authenticated: true,
-      userId: uid,
-      role,
-      displayName: DISPLAY_NAMES[uid] ?? uid,
-      expiresAt: new Date(exp * 1000).toISOString(),
-    });
+    res.json(meBody(req.auth!));
+  });
+
+  // Boot-time probe for the UI: being signed out is a normal state, so answer 200
+  // (a 401 here shows up as a console error on every first visit). /me keeps its 401.
+  r.get("/session", (req, res) => {
+    const claims = claimsFromRequest(req);
+    if (!claims) {
+      if (COOKIE_NAME in parseCookies(req.headers.cookie)) res.setHeader("Set-Cookie", clearedSessionCookie());
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json(meBody(claims));
   });
 
   return r;

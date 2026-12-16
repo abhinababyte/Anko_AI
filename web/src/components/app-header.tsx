@@ -89,7 +89,7 @@ export function AppHeader() {
                   n: "3",
                   label: "Recall",
                   title: "Open adaptive recall",
-                  onClick: studentStepper.onAdvance,
+                  onClick: studentStepper.onRecall,
                 },
                 {
                   key: "master",
@@ -174,6 +174,8 @@ export function AppHeader() {
               size="sm"
               className="h-8 bg-white px-2.5 text-xs"
               onClick={() => setMemoryVaultOpen(true)}
+              aria-label={t("memoryVaultBtn")}
+              title={t("memoryVaultBtn")}
             >
               <Database className="size-3.5 text-primary" aria-hidden="true" />
               <span className="hidden sm:inline">{t("memoryVaultBtn")}</span>
@@ -200,6 +202,8 @@ export function AppHeader() {
               className="h-8 bg-white px-2.5 text-xs"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
+              aria-label={t("switchRoleBtn")}
+              title={t("switchRoleBtn")}
             >
               <LogOut className="size-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{t("switchRoleBtn")}</span>

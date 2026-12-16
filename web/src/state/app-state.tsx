@@ -16,6 +16,7 @@ export interface StudentStepperBridge {
   busy: boolean;
   onFillWrong: () => void;
   onAdvance: () => void;
+  onRecall: () => void;
   onFillRight: () => void;
   onReset: () => void;
 }
@@ -31,6 +32,15 @@ export class RoleMismatchError extends Error {
 
 /** Demo defaults kept identical to the cohort seed reference window. */
 export const DEMO_START_DATE = "2026-12-10";
+
+/**
+ * Arjun runs the scripted demo from DEMO_START_DATE. Every other (seeded) student opens on
+ * today's IST date, so their past mistakes are in the past ("3 days ago", not "today").
+ */
+export function initialSessionDate(userId: string | null | undefined): string {
+  if (!userId || userId === "arjun") return DEMO_START_DATE;
+  return new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+}
 
 interface AppState {
   lang: Lang;
@@ -140,6 +150,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         if (meResult.status === "fulfilled") {
           setUser(meResult.value);
+          setSessionDate(initialSessionDate(meResult.value?.userId));
         }
       } finally {
         if (active) setAuthLoading(false);
@@ -174,6 +185,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         throw new RoleMismatchError(me.role, expectedRole);
       }
       resetWorkspaceState();
+      setSessionDate(initialSessionDate(me.userId));
       setAuthNotice(null);
       setUser(me);
       return me;

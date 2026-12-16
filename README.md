@@ -42,7 +42,7 @@ All Geniffy calls live in one server module, [src/memory.ts](src/memory.ts). It 
 | Shared batch syllabus in `batch_madhyamik_2026` (idempotent by `externalId`) | `memories.addFile()` via `add_batch_file()` | [src/memory.ts](src/memory.ts#L763), [data/madhyamik_math_syllabus.md](data/madhyamik_math_syllabus.md) |
 | Async pipeline that never blocks a request: `pending_write → reading → learned`, then after mastery `correction_pending → corrected` (or `failed`); restart-safe | `sources.wait()` / `sources.get()` + `memories.list()` + `memories.correct()` | [src/store.ts](src/store.ts#L513) (`writeAttempt`, `pollReading`, `runCorrection`), [src/memory.ts](src/memory.ts#L528) |
 | Cold-start reconstruction: an empty local cache is rebuilt from Geniffy; the teacher can "Sync from Geniffy" | `sources.list()` + `memories.list()` | [src/store.ts](src/store.ts#L965) |
-| **What Do You Remember?** Active vs retired memories, sources with `saidAt`, and a per-memory correct/retire | `context()`, `memories.list()`, `export()`, `sources.list()`, `memories.correct()` | [src/memory.ts](src/memory.ts#L592), [src/tutor.ts](src/tutor.ts#L1624) |
+| **Memory Vault** (student "What do you remember?" sheet): active vs retired memories, sources with `saidAt`, and a per-memory correct/retire | `context()`, `memories.list()`, `export()`, `sources.list()`, `memories.correct()` | [src/memory.ts](src/memory.ts#L592), [src/tutor.ts](src/tutor.ts#L1624) |
 | **Forget Me**: erases one student's space and local state, never the batch space | `client.forgetSpace("student_<id>")` | [src/memory.ts](src/memory.ts#L405), [src/tutor.ts](src/tutor.ts#L1654) |
 | Seeding 14 synthetic students into real spaces with past `saidAt` dates (idempotent) | `memories.add()` + `memories.addFile()` | [src/seed.ts](src/seed.ts) |
 | HTTP routes (`/api/memory/*`, `/api/tutor/*`, `/api/teacher/*`) | — | [src/server.ts](src/server.ts) |
@@ -150,21 +150,24 @@ bun run test
 
 ## 5. Three-minute demo script
 
-**Before recording:** run `bun run seed` and `bun run start`, and open http://localhost:3000.
-- **If you rehearsed with Arjun:** open **What Do You Remember?**, click **Forget Me (Erase Space)** and confirm. This empties only `student_arjun`, so the demo starts from a blank memory.
-- **Then:** click **Reset Test Cohort** on the Student Tutor tab.
+The app opens on a **role-isolated login page**: students and the teacher get separate workspaces, and neither can see the other's controls.
+
+**Before recording:** run `bun run seed` and `bun run start`, then open http://localhost:3000.
+- **If you rehearsed with Arjun:** sign in as Arjun, open **Memory Vault** → **Forget Me** and confirm. This empties only `student_arjun`, so the demo starts from a blank memory.
+- **Avoid the stepper's Reset button during a live demo.** It rebuilds every student's *local* cache from the baseline. If you do use it, click **Sync Cohort** in the teacher workspace afterwards to realign the radar with Geniffy.
 
 | Time | Do this | Say this |
 | --- | --- | --- |
-| 0:00 | **Student Tutor** tab, student **Arjun Sen**, date 2026-12-10. Point at the header pills **Geniffy Connected (in)** and **LLM: gemini**. | "Arjun is a Madhyamik student. His Geniffy space is empty." |
-| 0:15 | Click **1. Fill Wrong Attempt (2/5)**. The reasoning chip *"I added the numerators 1+1=2 and the denominators 2+3=5"* is filled in. Click **Submit & Remember**. | "We save only what he said, with today's date." |
-| 0:35 | Point at **Live Memory Pipeline**: `pending_write → reading → learned ✓` (about 10–15 s). | "Geniffy extracts it in the background; the request never waits." |
-| 0:50 | Click **2. Return +3 Days** (date becomes 2026-12-13). The **Why am I being asked this?** card appears: *First seen 2026-12-10 · 3 days ago*, his quote, *Mastery streak 0/2*, and the line *From your Geniffy briefing*. | "Three days later the tutor opens on his exact mistake, in his own words." |
-| 1:10 | Open **Inspect server system prompt & `<memory>` tags**. Flip the **Memory ON** switch to OFF: the card disappears and the tag changes to *Stateless tutor*. Flip it back ON. Optionally click **Read Aloud**. | "Same tutor, with and without memory." |
-| 1:30 | Click **3. Fill Correct Reasoning** → **Submit & Remember** (streak 1/2). Repeat on the next question (streak 2/2). The ledger shows `correction_pending → corrected ✓`. | "Two right answers in a row retire the mistake with `memories.correct()`." |
-| 1:55 | Press **Ctrl K** (⌘K on Mac) → type `priya` → Enter. Ask *"১/২ আর ১/৩ যোগ কীভাবে করব?"* in **Ask Tutor Anything**. Switch the header to **বাংলা**. | "Bengali and Banglish work end to end; Ask is read-only." |
-| 2:15 | **Teacher Batch View**: 4 KPIs, the **Batch Misconception Radar** grouped by mistake, and a filter pill. Click a student chip to open the drill-down (a bottom sheet on mobile). Optionally click **Reopen Misconception**. Point at **Tomorrow's Remedial Class Plan** and the shared syllabus (`batch_madhyamik_2026`). Switch the worksheet to **বাংলা** and click **Print Worksheet**. | "14 synthetic students in real Geniffy spaces, grouped by misconception, not marks." |
-| 2:40 | **What Do You Remember?** as Arjun: the `context()` summary, **Active Memories** vs **Mastered & Retired History**, and **Saved Sources** with dates. Click **Correct / Retire** on one memory, then **Forget Me (Erase Space)** → **Keep memory** (cancel). | "Students can see, correct and erase what the tutor remembers." |
+| 0:00 | Login page: the **Student Tutor** / **Teacher Batch View** role tabs, the live memory trace and the 3D memory graph. Type `teacher` into the student field to show the role check ("That is the educator ID…"). Then click the **Arjun — Fresh Start** quick profile. | "Students and teachers enter separate workspaces. Arjun's memory space is empty." |
+| 0:15 | Student workspace, session date 2026-12-10. In the header stepper, click **1 Save** (on a phone: **1. Wrong (2/5)**). The answer `2/5` and the chip *"I added the numerators 1+1=2 and the denominators 2+3=5."* are filled in. Click **Submit & Check Answer** to get the **Concept Slip Caught · Step-by-Step Feedback** card. | "We save only what he said, with the session's date." |
+| 0:35 | In the right rail **Active Mistake Memory**, open **Activity**: *Saving → Indexing → Saved* (about 10–15 s). **Traps (1)** shows the active mistake. | "Geniffy extracts it in the background; the request never waits." |
+| 0:50 | Click **2 Return** (on a phone: **2. +3 Days**), and the date becomes 2026-12-13. The **Memory Recall Active · 3 days ago · "2/5"** badge appears above a fresh fractions question. Expand it: *First seen 2026-12-10*, his past answer and reasoning, and *Recalled from past sessions*. Click **3 Recall** to re-run the briefing (the date stays the same). | "Three days later the tutor opens on his exact mistake, in his own words." |
+| 1:10 | Open **How Shikkhok adapts this question from your history** to show the `<memory>` block. Flip **Memory On** to off: the recall badge disappears and the tutor becomes generic. Flip it back on. Optionally click **Read Aloud**. | "Same tutor, with and without memory." |
+| 1:25 | Click **4 Retire** (on a phone: **3. Correct**) → **Submit & Check Answer** (streak 1/2). Repeat on the next question to reach **2/2 Mastery Achieved · Mistake Retired** and the *Concept mastered* toast. | "Two right answers in a row retire the mistake with `memories.correct()`." |
+| 1:50 | Ask *"১/২ আর ১/৩ যোগ কীভাবে করব?"* in **Ask Tutor Anything** (read-only). Switch the header to **বাংলা**. Press **Ctrl K** (⌘K on Mac) to show the student-only quick actions. | "Bengali and Banglish work end to end; Ask never writes to memory." |
+| 2:05 | Click **Memory Vault**: the **Memory Summary** (`context()`), **Active Memories** vs **Mastered & Retired History**, and **Saved Sources** with dates. Click **Correct / Retire** on one memory. Click **Forget Me**, then **Keep memory** to cancel. | "Students can see, correct and erase what the tutor remembers." |
+| 2:25 | **Switch Role** → **Teacher Batch View** → **Sign in as Batch Teacher**. Show the 4 KPIs (Total Students, Active Concept Traps, Most Common Mistake, Syllabus Status) and the **Batch Misconception Breakdown** with a filter pill. Click a student chip to open the **Student Drill-Down & Memory Override** (a bottom sheet on a phone) with **Reopen Misconception**. Then point at **Tomorrow's Remedial Plan** and the **Shared Class Syllabus** (`batch_madhyamik_2026`). | "14 synthetic students in real Geniffy spaces, grouped by misconception, not marks." |
+| 2:45 | **Remedial Worksheet Studio**: switch to **বাংলা** and click **Print Worksheet** (or **Download (.md)**). | "Tomorrow's class, printed from what the batch actually got wrong." |
 
 ---
 
@@ -184,8 +187,9 @@ bun run test
 | Optional LLMs | Google Gemini API (`gemini-3.5-flash-lite`), OpenAI API (`gpt-4o-mini`) |
 | Frontend | [React 19](https://react.dev), [Vite 8](https://vite.dev), [Tailwind CSS 4](https://tailwindcss.com) |
 | UI components | [shadcn/ui](https://ui.shadcn.com) (generated into `web/src/components/ui`) on [Radix UI](https://www.radix-ui.com), class-variance-authority, clsx, tailwind-merge |
-| Interaction | [Motion](https://motion.dev) (`motion/react`), [Sonner](https://sonner.emilkowal.ski), [Vaul](https://vaul.emilkowal.ski), [cmdk](https://cmdk.paco.me), [NumberFlow](https://number-flow.barvian.me), [Lucide](https://lucide.dev) icons |
+| Interaction | [Motion](https://motion.dev) (`motion/react`), [GSAP](https://gsap.com) + [`@gsap/react`](https://gsap.com/resources/React/) (step-feedback animation), [Sonner](https://sonner.emilkowal.ski), [Vaul](https://vaul.emilkowal.ski), [cmdk](https://cmdk.paco.me), [NumberFlow](https://number-flow.barvian.me), [Lucide](https://lucide.dev) icons |
+| 3D (login page only, lazy-loaded) | [three.js](https://threejs.org) (`three`, `@types/three`), [React Three Fiber](https://r3f.docs.pmnd.rs) (`@react-three/fiber`) |
 | Fonts (self-hosted) | [Fontsource](https://fontsource.org): Plus Jakarta Sans, Noto Sans Bengali, JetBrains Mono |
 | Testing and audit | Node `assert`; `playwright-core` was used locally for the visual audit and is not a project dependency |
 
-The border-beam on the evidence card is our own hand-written component, following the Magic UI pattern. All other code is original to this project.
+All other code, including the 3D memory polyhedron scene, is original to this project.

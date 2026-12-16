@@ -7,7 +7,7 @@ import { api, postJson } from "@/lib/api";
 import { addDays, errorMessage } from "@/lib/helpers";
 import type { AttemptResult, ForgetResponse, PromptPreview, TutorSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { DEMO_START_DATE, useApp } from "@/state/app-state";
+import { DEMO_START_DATE, initialSessionDate, useApp } from "@/state/app-state";
 import { AskCard } from "./ask-card";
 import { DemoRibbon, type StepStates } from "./demo-ribbon";
 import { MemoryVaultSheet } from "./memory-vault-sheet";
@@ -133,6 +133,15 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     setSessionDate(addDays(sessionDate, 3));
   }, [setTopic, setSessionDate, sessionDate]);
 
+  // Step 3 re-runs the briefing for the auto-targeted question; it only moves the date if
+  // step 2 (Return) hasn't happened yet, so "3 days ago" stays true.
+  const recall = useCallback(() => {
+    setFeedback(null);
+    setTopic("auto");
+    if (sessionDate <= DEMO_START_DATE) setSessionDate(addDays(sessionDate, 3));
+    else refreshSession();
+  }, [setTopic, setSessionDate, sessionDate, refreshSession]);
+
   const fillRight = useCallback(() => {
     const q = session?.question;
     if (!q) return;
@@ -150,7 +159,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
       setAnswer("");
       setReasoning("");
       setTopic("auto");
-      setSessionDate(DEMO_START_DATE);
+      setSessionDate(initialSessionDate(studentId));
       await app.reloadBootstrap();
       refreshSession();
     } catch (err) {
@@ -158,7 +167,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     } finally {
       setBusy(false);
     }
-  }, [setTopic, setSessionDate, app, refreshSession]);
+  }, [setTopic, setSessionDate, app, refreshSession, studentId]);
 
   const { setStudentStepper } = app;
   const trapHint = session?.question.commonTrapAnswers[0];
@@ -167,14 +176,15 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
       steps,
       isArjun: studentId === "arjun",
       trapHint,
-      busy,
+      busy: busy || loading || submitting,
       onFillWrong: fillWrong,
       onAdvance: advance,
+      onRecall: recall,
       onFillRight: fillRight,
       onReset: () => void resetCohort(),
     });
     return () => setStudentStepper(null);
-  }, [setStudentStepper, steps, studentId, trapHint, busy, fillWrong, advance, fillRight, resetCohort]);
+  }, [setStudentStepper, steps, studentId, trapHint, busy, loading, submitting, fillWrong, advance, recall, fillRight, resetCohort]);
 
   const handleForgetMe = async () => {
     setForgetting(true);
@@ -267,7 +277,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
           onAdvance={advance}
           onFillRight={fillRight}
           onReset={resetCohort}
-          busy={busy}
+          busy={busy || loading || submitting}
         />
       </div>
 

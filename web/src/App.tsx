@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { lazy, Suspense } from "react";
 import { Toaster } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { ErrorBanner } from "@/components/bits";
@@ -6,11 +7,13 @@ import { CommandPalette } from "@/components/command-palette";
 import { WorkspaceBootSkeleton } from "@/components/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoginPage } from "@/features/auth/login-page";
-import { StudentWorkspace } from "@/features/student/student-workspace";
-import { TeacherWorkspace } from "@/features/teacher/teacher-workspace";
 import { useApp } from "@/state/app-state";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+
+// each role only downloads its own workspace (the login page stays light)
+const StudentWorkspace = lazy(() => import("@/features/student/student-workspace").then((m) => ({ default: m.StudentWorkspace })));
+const TeacherWorkspace = lazy(() => import("@/features/teacher/teacher-workspace").then((m) => ({ default: m.TeacherWorkspace })));
 
 export function App() {
   const { user, authLoading, bootError, reloadBootstrap, t } = useApp();
@@ -54,7 +57,9 @@ export function App() {
               />
             )}
 
-            {user.role === "teacher" ? <TeacherWorkspace /> : <StudentWorkspace studentId={user.userId} />}
+            <Suspense fallback={<WorkspaceBootSkeleton />}>
+              {user.role === "teacher" ? <TeacherWorkspace /> : <StudentWorkspace studentId={user.userId} />}
+            </Suspense>
 
             <footer className="print-hide mt-10 border-t border-line-2 pt-5 text-center text-xs text-muted-foreground">
               Shikkhok · Studio1 Buildathon 2026 · Synthetic cohort data only.
