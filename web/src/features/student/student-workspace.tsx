@@ -282,7 +282,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
       </div>
 
       {/* Asymmetric 70% Focal White Math Sheet / 30% Live Mistake Memory Rail */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2.33fr)_minmax(290px,1fr)] xl:gap-7">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2.33fr)_minmax(290px,1fr)] xl:gap-8 2xl:grid-cols-[minmax(0,2.4fr)_minmax(380px,1fr)] 2xl:gap-10">
         {/* Left 65%: Focal White Math Sheet */}
         <div className="min-w-0">
           {/* Swiss Marginalia Header + Compact Controls */}

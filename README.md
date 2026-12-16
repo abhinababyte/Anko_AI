@@ -1,8 +1,8 @@
-# Shikkhok শিক্ষক · Adaptive Tutoring from Past Mistakes
+# অঙ্ক AI · Adaptive Tutoring from Past Mistakes
 
 **Studio1 Buildathon 2026 · PS-03: Adaptive Tutoring from Past Mistakes · Memory layer: [Geniffy](https://docs.geniffy.com)**
 
-Shikkhok is a bilingual (English and বাংলা, plus Banglish reasoning) maths tutor for Madhyamik, HS and WBJEE students. It remembers *why* each student got a question wrong, in the student's own words and with the date they said it. When the student comes back days later, it targets that exact misconception. After 2 consecutive right answers it retires the mistake in memory. Teachers get a batch view grouped by **misconception, not marks**.
+অঙ্ক AI ("Anko AI", *anko* = maths in Bengali) is a bilingual (English and বাংলা, plus Banglish reasoning) maths tutor for Madhyamik, HS and WBJEE students. It remembers *why* each student got a question wrong, in the student's own words and with the date they said it. When the student comes back days later, it targets that exact misconception. After 2 consecutive right answers it retires the mistake in memory. Teachers get a batch view grouped by **misconception, not marks**.
 
 ---
 
@@ -17,7 +17,7 @@ Shikkhok is a bilingual (English and বাংলা, plus Banglish reasoning) m
 - **Students:** Madhyamik (Class X), HS and WBJEE Foundation students in West Bengal who reason in English, Bengali or Banglish. They get practice that remembers them.
 - **Teachers:** a teacher with 60 students gets a ranked list of the misconceptions hurting the batch, plus a plan and a printable worksheet for tomorrow's class.
 
-**What changes because Shikkhok remembers.**
+**What changes because অঙ্ক AI remembers.**
 
 | Step | What happens | Where in Geniffy |
 | --- | --- | --- |
@@ -162,9 +162,9 @@ The app opens on a **role-isolated login page**: students and the teacher get se
 | 0:15 | Student workspace, session date 2026-12-10. In the header stepper, click **1 Save** (on a phone: **1. Wrong (2/5)**). The answer `2/5` and the chip *"I added the numerators 1+1=2 and the denominators 2+3=5."* are filled in. Click **Submit & Check Answer** to get the **Concept Slip Caught · Step-by-Step Feedback** card. | "We save only what he said, with the session's date." |
 | 0:35 | In the right rail **Active Mistake Memory**, open **Activity**: *Saving → Indexing → Saved* (about 10–15 s). **Traps (1)** shows the active mistake. | "Geniffy extracts it in the background; the request never waits." |
 | 0:50 | Click **2 Return** (on a phone: **2. +3 Days**), and the date becomes 2026-12-13. The **Memory Recall Active · 3 days ago · "2/5"** badge appears above a fresh fractions question. Expand it: *First seen 2026-12-10*, his past answer and reasoning, and *Recalled from past sessions*. Click **3 Recall** to re-run the briefing (the date stays the same). | "Three days later the tutor opens on his exact mistake, in his own words." |
-| 1:10 | Open **How Shikkhok adapts this question from your history** to show the `<memory>` block. Flip **Memory On** to off: the recall badge disappears and the tutor becomes generic. Flip it back on. Optionally click **Read Aloud**. | "Same tutor, with and without memory." |
+| 1:10 | Open **How অঙ্ক AI adapts this question from your history** to show the `<memory>` block. Flip **Memory On** to off: the recall badge disappears and the tutor becomes generic. Flip it back on. Optionally click **Read Aloud**. | "Same tutor, with and without memory." |
 | 1:25 | Click **4 Retire** (on a phone: **3. Correct**) → **Submit & Check Answer** (streak 1/2). Repeat on the next question to reach **2/2 Mastery Achieved · Mistake Retired** and the *Concept mastered* toast. | "Two right answers in a row retire the mistake with `memories.correct()`." |
-| 1:50 | Ask *"১/২ আর ১/৩ যোগ কীভাবে করব?"* in **Ask Tutor Anything** (read-only). Switch the header to **বাংলা**. Press **Ctrl K** (⌘K on Mac) to show the student-only quick actions. | "Bengali and Banglish work end to end; Ask never writes to memory." |
+| 1:50 | Ask *"১/২ আর ১/৩ যোগ কীভাবে করব?"* in **Ask Tutor Anything** (read-only). Switch the header to **বাংলা**, then open the **Topic** menu and pick **Fractions** to show a fresh question on demand. | "Bengali and Banglish work end to end; Ask never writes to memory." |
 | 2:05 | Click **Memory Vault**: the **Memory Summary** (`context()`), **Active Memories** vs **Mastered & Retired History**, and **Saved Sources** with dates. Click **Correct / Retire** on one memory. Click **Forget Me**, then **Keep memory** to cancel. | "Students can see, correct and erase what the tutor remembers." |
 | 2:25 | **Switch Role** → **Teacher Batch View** → **Sign in as Batch Teacher**. Show the 4 KPIs (Total Students, Active Concept Traps, Most Common Mistake, Syllabus Status) and the **Batch Misconception Breakdown** with a filter pill. Click a student chip to open the **Student Drill-Down & Memory Override** (a bottom sheet on a phone) with **Reopen Misconception**. Then point at **Tomorrow's Remedial Plan** and the **Shared Class Syllabus** (`batch_madhyamik_2026`). | "14 synthetic students in real Geniffy spaces, grouped by misconception, not marks." |
 | 2:45 | **Remedial Worksheet Studio**: switch to **বাংলা** and click **Print Worksheet** (or **Download (.md)**). | "Tomorrow's class, printed from what the batch actually got wrong." |
@@ -187,7 +187,7 @@ The app opens on a **role-isolated login page**: students and the teacher get se
 | Optional LLMs | Google Gemini API (`gemini-3.5-flash-lite`), OpenAI API (`gpt-4o-mini`) |
 | Frontend | [React 19](https://react.dev), [Vite 8](https://vite.dev), [Tailwind CSS 4](https://tailwindcss.com) |
 | UI components | [shadcn/ui](https://ui.shadcn.com) (generated into `web/src/components/ui`) on [Radix UI](https://www.radix-ui.com), class-variance-authority, clsx, tailwind-merge |
-| Interaction | [Motion](https://motion.dev) (`motion/react`), [GSAP](https://gsap.com) + [`@gsap/react`](https://gsap.com/resources/React/) (step-feedback animation), [Sonner](https://sonner.emilkowal.ski), [Vaul](https://vaul.emilkowal.ski), [cmdk](https://cmdk.paco.me), [NumberFlow](https://number-flow.barvian.me), [Lucide](https://lucide.dev) icons |
+| Interaction | [Motion](https://motion.dev) (`motion/react`), [GSAP](https://gsap.com) + [`@gsap/react`](https://gsap.com/resources/React/) (step-feedback animation), [Sonner](https://sonner.emilkowal.ski), [Vaul](https://vaul.emilkowal.ski), [NumberFlow](https://number-flow.barvian.me), [Lucide](https://lucide.dev) icons |
 | 3D (login page only, lazy-loaded) | [three.js](https://threejs.org) (`three`, `@types/three`), [React Three Fiber](https://r3f.docs.pmnd.rs) (`@react-three/fiber`) |
 | Fonts (self-hosted) | [Fontsource](https://fontsource.org): Plus Jakarta Sans, Noto Sans Bengali, JetBrains Mono |
 | Testing and audit | Node `assert`; `playwright-core` was used locally for the visual audit and is not a project dependency |

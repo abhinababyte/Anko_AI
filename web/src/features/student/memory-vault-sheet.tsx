@@ -114,7 +114,7 @@ export function MemoryVaultSheet({
                 Memory Vault · {data?.student.name ?? studentId}
               </Drawer.Title>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Inspect what Shikkhok remembers from your past sessions, correct any detail, or erase your history.
+                Inspect what অঙ্ক AI remembers from your past sessions, correct any detail, or erase your history.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

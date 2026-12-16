@@ -6,7 +6,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function WorkspaceBootSkeleton() {
   return (
-    <div className="mx-auto max-w-[1240px] px-4 pt-6 pb-12 sm:px-6 lg:px-8" aria-label="Loading workspace">
+    <div className="mx-auto w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 pt-6 pb-12" aria-label="Loading workspace">
       <div className="flex items-center justify-between gap-4 border-b border-line-2 pb-5">
         <div className="flex items-center gap-3">
           <Skeleton className="size-11 rounded-xl" />
@@ -20,7 +20,7 @@ export function WorkspaceBootSkeleton() {
           <Skeleton className="h-9 w-24 rounded-lg" />
         </div>
       </div>
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px] 2xl:grid-cols-[1fr_420px]">
         <div className="space-y-4">
           <Skeleton className="h-28 w-full rounded-[14px]" />
           <Skeleton className="h-80 w-full rounded-[14px]" />

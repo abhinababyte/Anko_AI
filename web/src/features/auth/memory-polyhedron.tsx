@@ -247,7 +247,7 @@ export function MemoryPolyhedron({
       }}
       aria-label="Interactive 3D misconception memory graph"
     >
-      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px]">
+      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px] xl:h-[240px] xl:w-[260px] 2xl:h-[330px] 2xl:w-[350px]">
         <Canvas camera={{ position: [0, 0, 3.65], fov: 40 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
           <ambientLight intensity={1.15} />
           <directionalLight position={[4, 5, 4]} intensity={1.25} color="#FFFBEB" />

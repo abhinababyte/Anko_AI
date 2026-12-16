@@ -13,7 +13,7 @@ export function PromptInspector({ preview }: { preview: PromptPreview | null }) 
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="mt-4 rounded-[14px] border border-border bg-paper-2/65 px-5 py-3">
       <CollapsibleTrigger className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-semibold text-ink-2 sm:text-sm">
-        <span>How Shikkhok adapts this question from your history</span>
+        <span>How অঙ্ক AI adapts this question from your history</span>
         <ChevronDown className={cn("size-4 shrink-0 transition-transform duration-200", open && "rotate-180")} aria-hidden="true" />
       </CollapsibleTrigger>
       <CollapsibleContent>

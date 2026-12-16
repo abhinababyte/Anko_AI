@@ -1,8 +1,9 @@
-import { ArrowRight, ChevronDown, Command as CommandIcon, GraduationCap, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowRight, ChevronDown, GraduationCap, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ErrorBanner, Kbd } from "@/components/bits";
+import { ErrorBanner } from "@/components/bits";
+import { AppFooter, BrandLockup } from "@/components/brand";
 import { Field, TextInput } from "@/components/field-controls";
 import { Segmented } from "@/components/segmented";
 import { TiltCard } from "@/components/tilt-card";
@@ -19,7 +20,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 const FEATURED_ORDER = ["arjun", "priya", "rohan", "ananya"] as const;
 
 export function LoginPage() {
-  const { t, lang, setLang, bootstrap, reloadBootstrap, bootError, signIn, authNotice, clearAuthNotice, setPaletteOpen } = useApp();
+  const { t, lang, setLang, bootstrap, reloadBootstrap, bootError, signIn, authNotice, clearAuthNotice } = useApp();
   const [role, setRole] = useState<Role>("student");
   const [studentInput, setStudentInput] = useState("");
   const [teacherInput, setTeacherInput] = useState("");
@@ -30,7 +31,6 @@ export function LoginPage() {
   const [rosterQuery, setRosterQuery] = useState("");
   const [traceStageIndex, setTraceStageIndex] = useState(0);
 
-  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
   const students = bootstrap?.students ?? [];
   const bn = lang === "bn";
 
@@ -116,29 +116,14 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-dvh flex-col bg-background text-foreground lg:h-dvh lg:overflow-hidden">
+    <div className="relative flex min-h-dvh flex-col bg-background text-foreground">
       {/* Faint radial-faded 24px Swiss math-notebook dot grid */}
       <div aria-hidden="true" className="math-dot-grid pointer-events-none fixed inset-0 z-0" />
 
       {/* Single Slim Top Bar (h-14) */}
       <header className="relative z-10 shrink-0 border-b border-border bg-background/95">
-        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-2.5">
-            <div
-              aria-hidden="true"
-              className="grid size-8 shrink-0 place-items-center rounded-[7px] border border-teal-line bg-cobalt-tint font-bengali text-base leading-none font-bold text-primary"
-            >
-              শ
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="font-editorial text-[1.24rem] leading-none font-semibold tracking-[-0.025em] text-foreground">
-                Shikkhok
-              </span>
-              <span lang="bn" className="font-bengali text-xs font-semibold text-terra">
-                শিক্ষক
-              </span>
-            </div>
-          </div>
+        <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
+          <BrandLockup />
 
           <div className="flex items-center gap-2">
             <Segmented<Lang>
@@ -151,15 +136,6 @@ export function LoginPage() {
                 { value: "bn", label: "বাংলা", lang: "bn" },
               ]}
             />
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="hidden h-8 cursor-pointer items-center gap-1 rounded-[8px] border border-border bg-white px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-line-2 hover:text-foreground active:scale-[0.98] sm:inline-flex"
-              aria-label="Open quick actions"
-            >
-              <CommandIcon className="size-3" aria-hidden="true" />
-              <Kbd>{isMac ? "⌘" : "Ctrl"}K</Kbd>
-            </button>
           </div>
         </div>
       </header>
@@ -167,19 +143,18 @@ export function LoginPage() {
       {/* 12-Column Asymmetric Bento Editorial Stage inside 100dvh */}
       <main
         id="main-content"
-        className="relative z-10 mx-auto grid w-full max-w-[1280px] flex-1 grid-cols-1 items-center gap-5 px-4 py-4 sm:px-6 lg:grid-cols-12 lg:gap-7 lg:px-8 lg:py-5"
+        className="relative z-10 mx-auto grid w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 flex-1 grid-cols-1 content-center items-center gap-6 py-6 sm:py-8 lg:grid-cols-12 lg:gap-8 lg:py-10 xl:gap-12 2xl:gap-16"
       >
         {/* Left Hero Column (Cols 1-7): Oversized Fraunces + 3D Memory Polyhedron + Dark-Charcoal Memory Trace Card */}
-        <div className="flex flex-col justify-center gap-4 lg:col-span-7">
-          <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(200px,0.85fr)]">
+        <div className="flex flex-col justify-center gap-4 lg:col-span-7 xl:gap-6 2xl:col-span-8">
+          <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(200px,0.85fr)] 2xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,0.85fr)]">
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, ease: EASE }}
               className="min-w-0"
             >
-              <span className="marginalia text-primary">01 / ADAPTIVE REASONING STUDIO</span>
-              <h1 className="font-editorial mt-1.5 text-[1.75rem] leading-[1.08] font-semibold tracking-[-0.03em] text-foreground sm:text-[2.15rem] xl:text-[2.45rem]">
+              <h1 className="font-editorial mt-1.5 text-[1.75rem] leading-[1.08] font-semibold tracking-[-0.03em] text-foreground sm:text-[2.15rem] xl:text-[2.7rem] 2xl:text-[3.6rem]">
                 {bn ? (
                   t("loginHeadline")
                 ) : (
@@ -189,7 +164,7 @@ export function LoginPage() {
                   </>
                 )}
               </h1>
-              <p className="mt-2.5 max-w-[52ch] text-[0.86rem] leading-relaxed text-ink-2 sm:text-[0.92rem]">
+              <p className="mt-2.5 max-w-[56ch] text-[0.86rem] leading-relaxed text-ink-2 sm:text-[0.92rem] xl:text-base 2xl:text-[1.12rem]">
                 {t("loginLead")}
               </p>
             </motion.div>
@@ -215,7 +190,7 @@ export function LoginPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, delay: 0.1, ease: EASE }}
           aria-label="Workspace sign in"
-          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-[#0D6E6E] bg-white p-5 shadow-[0_14px_34px_-10px_rgba(20,23,26,0.08)] lg:col-span-5"
+          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-[#0D6E6E] bg-white p-5 shadow-[0_14px_34px_-10px_rgba(20,23,26,0.08)] lg:col-span-5 xl:p-7 2xl:col-span-4 2xl:p-9"
         >
           <div>
             {/* Role Tab Switcher */}
@@ -458,7 +433,36 @@ export function LoginPage() {
             <span className="font-semibold text-primary">2/2 Mastery Rule</span>
           </footer>
         </motion.section>
+
+        {/* Desktop-only "how it works" strip: balances wide screens without pushing sign-in down on phones */}
+        <motion.ol
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, delay: 0.16, ease: EASE }}
+          aria-label={t("loginStepsLabel")}
+          className="hidden grid-cols-3 gap-6 border-t border-line-2 pt-6 lg:col-span-12 lg:grid xl:gap-10 xl:pt-8"
+        >
+          {(
+            [
+              ["01", t("loginStep1Title"), t("loginStep1Body")],
+              ["02", t("loginStep2Title"), t("loginStep2Body")],
+              ["03", t("loginStep3Title"), t("loginStep3Body")],
+            ] as const
+          ).map(([n, title, body]) => (
+            <li key={n} className="flex gap-3.5">
+              <span className="tnum font-mono text-sm font-bold text-primary xl:text-base">{n}</span>
+              <div className="min-w-0">
+                <h2 className="text-[0.95rem] font-semibold text-foreground xl:text-base 2xl:text-[1.08rem]">{title}</h2>
+                <p className="mt-1 max-w-[46ch] text-[0.84rem] leading-relaxed text-muted-foreground xl:text-[0.9rem] 2xl:text-[0.96rem]">{body}</p>
+              </div>
+            </li>
+          ))}
+        </motion.ol>
       </main>
+
+      <div className="relative z-10 mx-auto w-full max-w-[1680px] px-4 pb-6 sm:px-8 lg:px-12">
+        <AppFooter />
+      </div>
     </div>
   );
 }

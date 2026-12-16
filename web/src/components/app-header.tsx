@@ -1,16 +1,15 @@
-import { Check, Command as CommandIcon, Database, LogOut, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
+import { Check, Database, LogOut, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
 import { useState } from "react";
-import { Kbd } from "@/components/bits";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import type { Lang } from "@/lib/types";
+import { BrandLockup } from "@/components/brand";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
 export function AppHeader() {
-  const { t, lang, setLang, user, bootstrap, signOut, setPaletteOpen, setMemoryVaultOpen, studentStepper } = useApp();
+  const { t, lang, setLang, user, bootstrap, signOut, setMemoryVaultOpen, studentStepper } = useApp();
   const [signingOut, setSigningOut] = useState(false);
-  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
   const studentProfile = user?.role === "student" ? bootstrap?.students.find((s) => s.id === user.userId) : null;
 
@@ -25,24 +24,11 @@ export function AppHeader() {
 
   return (
     <header className="print-hide sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-[4px]">
-      <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
         {/* Left: Brand + Active User & Class/Exam */}
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <div
-            aria-hidden="true"
-            className="grid size-8 shrink-0 place-items-center rounded-[7px] border border-teal-line bg-cobalt-tint font-bengali text-base leading-none font-bold text-primary"
-          >
-            শ
-          </div>
-
-          <div className="flex min-w-0 items-baseline gap-2">
-            <span className="font-editorial text-[1.2rem] leading-none font-semibold tracking-[-0.025em] text-foreground">
-              Shikkhok
-            </span>
-            <span lang="bn" className="hidden font-bengali text-xs font-semibold text-terra sm:inline">
-              শিক্ষক
-            </span>
-          </div>
+          {/* on phones the signed-in chip needs the room: keep just the logo mark there */}
+          <BrandLockup wordmarkClassName={user ? "hidden sm:flex" : "flex"} />
 
           {user && (
             <>
@@ -154,7 +140,7 @@ export function AppHeader() {
           </nav>
         )}
 
-        {/* Right: EN/বাংলা + Memory Vault (Student) + ⌘K (Teacher) + Switch Role */}
+        {/* Right: EN/বাংলা + Memory Vault (Student) + Switch Role */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Segmented<Lang>
             size="sm"
@@ -180,18 +166,6 @@ export function AppHeader() {
               <Database className="size-3.5 text-primary" aria-hidden="true" />
               <span className="hidden sm:inline">{t("memoryVaultBtn")}</span>
             </Button>
-          )}
-
-          {user?.role === "teacher" && (
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="hidden h-8 cursor-pointer items-center gap-1 rounded-[7px] border border-border bg-white px-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-line-2 hover:text-foreground active:scale-[0.98] md:inline-flex"
-              aria-label="Open quick actions"
-            >
-              <CommandIcon className="size-3" aria-hidden="true" />
-              <Kbd>{isMac ? "⌘" : "Ctrl"}K</Kbd>
-            </button>
           )}
 
           {user && (

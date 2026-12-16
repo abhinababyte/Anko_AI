@@ -271,14 +271,14 @@ function AdaptationGuide({ lang }: { lang: "en" | "bn" }) {
       ]
     : [
         { n: "01", title: "Catch the Reasoning Slip", desc: "Solve a problem or try Step 1 in the navbar to log how you solved it.", tone: "amber" },
-        { n: "02", title: "Surface Fresh Practice", desc: "Days later, Shikkhok builds a fresh question around that exact step.", tone: "amber" },
+        { n: "02", title: "Surface Fresh Practice", desc: "Days later, অঙ্ক AI builds a fresh question around that exact step.", tone: "amber" },
         { n: "03", title: "Retire After 2/2 Right", desc: "Two consecutive right answers clear the trap permanently.", tone: "teal" },
       ];
 
   return (
     <div className="space-y-2 rounded-[11px] border border-border bg-paper-2/55 p-3">
       <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-        <span className="text-xs font-bold text-foreground">{bn ? "টিউটর যেভাবে শেখে" : "How Shikkhok Adapts to You"}</span>
+        <span className="text-xs font-bold text-foreground">{bn ? "টিউটর যেভাবে শেখে" : "How অঙ্ক AI Adapts to You"}</span>
         <span className="rounded-[5px] bg-white px-1.5 py-0.5 font-mono text-[0.65rem] font-semibold text-primary">
           {bn ? "প্রস্তুত" : "Fresh Start"}
         </span>

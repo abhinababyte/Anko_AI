@@ -165,7 +165,7 @@ export function TeacherWorkspace() {
       <div className="print-hide">
         <KpiStrip overview={overview} loading={overviewLoading} />
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_390px]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_460px] 2xl:gap-10">
           <MisconceptionRadar
             overview={overview}
             loading={overviewLoading}

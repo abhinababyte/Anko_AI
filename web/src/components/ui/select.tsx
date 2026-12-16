@@ -52,8 +52,11 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
-  align = "center",
+  // "popper" (floating-ui) instead of Radix's default "item-aligned": item-aligned's layout effect
+  // re-runs on every render (inline onPlaced) and, with React 19 ref callbacks resetting the
+  // selected item, loops forever (React #185 "Maximum update depth exceeded") and blanks the page.
+  position = "popper",
+  align = "start",
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (

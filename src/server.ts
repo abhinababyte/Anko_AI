@@ -371,7 +371,7 @@ if (import.meta.main) {
 
   const port = Number(process.env.PORT || 3000);
   const server = createApp(store).listen(port, () => {
-    console.log(`Shikkhok PS-03 Adaptive Tutor listening at http://localhost:${port}`);
+    console.log(`অঙ্ক AI (PS-03 Adaptive Tutor) listening at http://localhost:${port}`);
   });
 
   const shutdown = async () => {

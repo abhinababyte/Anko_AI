@@ -17,7 +17,7 @@ function hasWebGL(): boolean {
 function PolyhedronPlaceholder() {
   return (
     <div className="relative flex items-center justify-center" aria-hidden="true">
-      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px]">
+      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px] xl:h-[240px] xl:w-[260px] 2xl:h-[330px] 2xl:w-[350px]">
         <div className="mx-auto mt-6 size-[140px] rotate-45 rounded-[28px] border border-line-2 bg-paper-2/70 sm:size-[150px]" />
       </div>
     </div>

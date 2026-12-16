@@ -151,7 +151,7 @@ export function MemoryTraceCard({
       <div className="flex flex-col justify-between gap-3 px-4 py-3 sm:px-5 lg:flex-row lg:items-center">
         <div className="min-w-0">
           {/* Single Horizontal Equation Line */}
-          <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto font-mono text-[0.82rem] font-bold whitespace-nowrap sm:gap-2 sm:text-[0.88rem]">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 font-mono [&>*]:whitespace-nowrap text-[0.82rem] font-bold sm:gap-x-2 sm:text-[0.88rem] 2xl:text-[0.95rem]">
             <span className="shrink-0 text-[#E5E7EB]">(a - b)²</span>
             <ArrowRight className="size-3 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
             <span

@@ -3,7 +3,8 @@ import { lazy, Suspense } from "react";
 import { Toaster } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { ErrorBanner } from "@/components/bits";
-import { CommandPalette } from "@/components/command-palette";
+import { AppFooter } from "@/components/brand";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceBootSkeleton } from "@/components/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoginPage } from "@/features/auth/login-page";
@@ -35,7 +36,9 @@ export function App() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.24, ease: EASE }}
         >
-          <LoginPage />
+          <ErrorBoundary>
+            <LoginPage />
+          </ErrorBoundary>
         </motion.div>
       ) : (
         <motion.div
@@ -47,7 +50,7 @@ export function App() {
         >
           <AppHeader />
 
-          <div className="app-shell mx-auto max-w-[1320px] px-4 pt-3 pb-10 sm:px-6 lg:px-8">
+          <div className="app-shell mx-auto w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 pt-4 pb-10">
             {bootError && (
               <ErrorBanner
                 message={`Could not reach the API: ${bootError}`}
@@ -57,18 +60,17 @@ export function App() {
               />
             )}
 
-            <Suspense fallback={<WorkspaceBootSkeleton />}>
-              {user.role === "teacher" ? <TeacherWorkspace /> : <StudentWorkspace studentId={user.userId} />}
-            </Suspense>
+            <ErrorBoundary resetKeys={[user.role, user.userId]}>
+              <Suspense fallback={<WorkspaceBootSkeleton />}>
+                {user.role === "teacher" ? <TeacherWorkspace /> : <StudentWorkspace studentId={user.userId} />}
+              </Suspense>
+            </ErrorBoundary>
 
-            <footer className="print-hide mt-10 border-t border-line-2 pt-5 text-center text-xs text-muted-foreground">
-              Shikkhok · Studio1 Buildathon 2026 · Synthetic cohort data only.
-            </footer>
+            <AppFooter className="mt-10" />
           </div>
         </motion.div>
       )}
 
-      <CommandPalette />
       <Toaster
         position="bottom-right"
         offset={{ bottom: 18, right: 20 }}

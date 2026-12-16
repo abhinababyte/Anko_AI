@@ -83,10 +83,6 @@ interface AppState {
   teacherDrillId: string | null;
   setTeacherDrillId: (id: string | null) => void;
 
-  // Global quick actions
-  paletteOpen: boolean;
-  setPaletteOpen: (open: boolean) => void;
-
   // Compact header demo stepper bridge for Student workspace
   studentStepper: StudentStepperBridge | null;
   setStudentStepper: (stepper: StudentStepperBridge | null) => void;
@@ -113,7 +109,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const [teacherFilter, setTeacherFilter] = useState("all");
   const [teacherDrillId, setTeacherDrillId] = useState<string | null>(null);
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [studentStepper, setStudentStepper] = useState<StudentStepperBridge | null>(null);
 
   const resetWorkspaceState = useCallback(() => {
@@ -125,7 +120,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setMemoryVaultOpen(false);
     setTeacherFilter("all");
     setTeacherDrillId(null);
-    setPaletteOpen(false);
     setStudentStepper(null);
   }, []);
 
@@ -241,8 +235,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setTeacherFilter,
       teacherDrillId,
       setTeacherDrillId,
-      paletteOpen,
-      setPaletteOpen,
       studentStepper,
       setStudentStepper,
     }),
@@ -268,7 +260,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       memoryVaultOpen,
       teacherFilter,
       teacherDrillId,
-      paletteOpen,
       studentStepper,
     ]
   );

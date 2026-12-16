@@ -87,14 +87,6 @@ export function ItemCard({
   );
 }
 
-export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="rounded-[5px] border border-line-2 bg-white px-1.5 font-mono text-[0.68rem] font-medium text-muted-foreground shadow-[0_1px_0_var(--line-2)]">
-      {children}
-    </kbd>
-  );
-}
-
 export function Code({ children }: { children: ReactNode }) {
   return <code className="rounded bg-paper-2 px-1.5 py-0.5 font-mono text-[0.8em] text-foreground [overflow-wrap:anywhere]">{children}</code>;
 }
