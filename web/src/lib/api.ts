@@ -1,4 +1,4 @@
-import type { Me } from "./types";
+import type { ExamId, Me, SubjectId } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -65,9 +65,27 @@ export async function fetchMe(signal?: AbortSignal): Promise<Me | null> {
   }
 }
 
-/** Sign in as an allowlisted student or teacher, setting the HttpOnly cookie. */
-export function loginUser(userId: string): Promise<Me> {
-  return postJson<Me>("/api/auth/login", { userId: userId.trim().toLowerCase() });
+export interface LoginScope {
+  /** student: their exam; teacher: the exam to lock */
+  exam?: ExamId;
+  /** teacher only: the one subject to lock */
+  subject?: SubjectId;
+}
+
+/**
+ * Sign in as an allowlisted student or teacher, setting the HttpOnly cookie. The server binds
+ * the exam (and, for teachers, the single subject) into the signed cookie and answers
+ * 400 / 401 / 403 with a readable `message` when the pair is not allowed.
+ */
+export function loginUser(userId: string, scope: LoginScope = {}): Promise<Me> {
+  return postJson<Me>("/api/auth/login", { userId: userId.trim().toLowerCase(), ...scope });
+}
+
+/** Same-origin URL of an official per-subject syllabus PDF (cookie-protected on the server). */
+export function syllabusPdfUrl(exam: ExamId, subject: SubjectId, download = false): string {
+  const q = new URLSearchParams({ exam, subject });
+  if (download) q.set("download", "1");
+  return `/api/syllabus/pdf?${q.toString()}`;
 }
 
 /** Clear the HttpOnly session cookie. */

@@ -1,0 +1,11 @@
+node_modules
+web/node_modules
+.git
+.env
+.env.*
+data/cohort_state.json
+Questions & Syllabus
+ANKO_AI_V2_PLAN.md
+IDEATION_AND_PLAN.md
+*.log
+.DS_Store

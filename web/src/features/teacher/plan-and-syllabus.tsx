@@ -1,7 +1,8 @@
-import { ChevronDown, Loader2, UploadCloud } from "lucide-react";
+import { ChevronDown, CloudUpload, Loader2, UploadCloud } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ItemCard } from "@/components/bits";
+import { ItemCard, Tag } from "@/components/bits";
+import { SyllabusPdfButtons } from "@/components/syllabus-pdf-dialog";
 import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -17,6 +18,7 @@ export function PlanCard({ overview, loading }: { overview: TeacherOverview | nu
   const { t } = useApp();
   const grounding = {
     geniffy_batch_context: "Grounded in top batch mistakes and the synced class syllabus.",
+    subject_syllabus_summary: "Grounded in top batch mistakes and this subject's official syllabus rules.",
     local_syllabus_file: "Grounded in top batch mistakes and the local syllabus file.",
     none: "Grounded in top batch mistakes.",
   };
@@ -50,6 +52,8 @@ export function PlanCard({ overview, loading }: { overview: TeacherOverview | nu
 }
 
 export function SyllabusCard({ overview, onUploaded }: { overview: TeacherOverview | null; onUploaded: () => Promise<void> }) {
+  const { t, lang, user } = useApp();
+  const meta = overview?.subjectSyllabus ?? null;
   const [status, setStatus] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -69,12 +73,13 @@ export function SyllabusCard({ overview, onUploaded }: { overview: TeacherOvervi
     }
   };
 
-  const loadDefault = async () => {
+  /** Idempotently loads this exact subject's official chapters + misconception rules into Geniffy. */
+  const syncSubject = async () => {
     setBusy(true);
     setFileError(null);
-    setStatus("Syncing Madhyamik syllabus…");
+    setStatus(lang === "bn" ? "বিষয়ের সিলেবাস সিঙ্ক হচ্ছে…" : "Syncing this subject's syllabus…");
     try {
-      report(await postJson<SyllabusUpload>("/api/teacher/syllabus/default"));
+      report(await postJson<SyllabusUpload>("/api/teacher/syllabus/subject"));
       await onUploaded();
     } catch (err) {
       setStatus(errorMessage(err));
@@ -112,15 +117,38 @@ export function SyllabusCard({ overview, onUploaded }: { overview: TeacherOvervi
 
   return (
     <section className="rounded-[14px] border border-line-2 bg-paper-2 p-4 sm:p-5">
-      <h3 className="font-editorial text-lg font-semibold tracking-[-0.01em]">Shared Class Syllabus</h3>
-      <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-        Uploaded once to your shared class knowledge base; identical uploads are automatically reused.
-      </p>
+      <h3 className="font-editorial text-lg font-semibold tracking-[-0.01em]">{t("subjectSyllabusTitle")}</h3>
+      {meta ? (
+        <div className="mt-1.5 rounded-[10px] border border-border bg-white px-3 py-2">
+          <p className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]" lang={lang === "bn" ? "bn" : undefined}>
+            {lang === "bn" ? meta.titleBn : meta.titleEn}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <Tag tone="cobalt">{meta.classScope}</Tag>
+            <Tag tone="neutral" className="font-mono">
+              {meta.pdfFilename}
+            </Tag>
+          </div>
+          <p className="mt-1.5 text-[0.7rem] leading-snug text-muted-foreground [overflow-wrap:anywhere]">{meta.sourcePaperLabel.split(" — ")[0]}</p>
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+          Uploaded once to your shared class knowledge base; identical uploads are automatically reused.
+        </p>
+      )}
+      <div className="mt-2.5">
+        <SyllabusPdfButtons examId={user?.exam} subjectId={user?.subject} syllabusMeta={meta} />
+      </div>
       <div className="mt-3 flex flex-col gap-2">
-        <Button type="button" size="sm" className="min-h-9" onClick={loadDefault} disabled={busy}>
-          {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-          Load Madhyamik Math Syllabus (.md)
+        <Button type="button" size="sm" className="min-h-9" onClick={syncSubject} disabled={busy}>
+          {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <CloudUpload className="size-3.5" aria-hidden="true" />}
+          {t("syncSubjectSyllabus")}
         </Button>
+        <p className="text-[0.7rem] leading-snug text-muted-foreground">
+          {lang === "bn"
+            ? "এই বিষয়ের সরকারি অধ্যায় ও ভুলের নিয়ম একবারই আপলোড হয়; একই ফাইল আবার পাঠালে পুরোনোটিই ব্যবহার হয়।"
+            : "Loads this subject's official chapters and misconception rules once; an identical upload reuses the existing file."}
+        </p>
         <form onSubmit={upload} noValidate className="flex flex-col gap-2 rounded-[10px] border border-dashed border-line-2 bg-paper/70 p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <input

@@ -1,195 +1,195 @@
-# অঙ্ক AI · Adaptive Tutoring from Past Mistakes
+<p align="center">
+  <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
+</p>
 
-**Studio1 Buildathon 2026 · PS-03: Adaptive Tutoring from Past Mistakes · Memory layer: [Geniffy](https://docs.geniffy.com)**
+<h1 align="center">অঙ্ক AI (Anko AI)</h1>
 
-অঙ্ক AI ("Anko AI", *anko* = maths in Bengali) is a bilingual (English and বাংলা, plus Banglish reasoning) maths tutor for Madhyamik, HS and WBJEE students. It remembers *why* each student got a question wrong, in the student's own words and with the date they said it. When the student comes back days later, it targets that exact misconception. After 2 consecutive right answers it retires the mistake in memory. Teachers get a batch view grouped by **misconception, not marks**.
+<p align="center">Bilingual (English, বাংলা &amp; Banglish) adaptive exam tutor across Madhyamik, HS Science, WBJEE &amp; NEET that remembers <em>why</em> each student got a question wrong and retires the mistake after 2 consecutive solves.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
+  <img src="https://img.shields.io/badge/Problem%20statement-PS--03-f26a1b?style=flat-square" alt="Problem statement PS-03" />
+  <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
+</p>
+
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#the-problem">Problem</a> ·
+  <a href="#how-geniffy-is-used">Geniffy</a> ·
+  <a href="#run-it-locally">Run it</a> ·
+  <a href="#team">Team</a>
+</p>
 
 ---
 
-## 1. Problem and solution (PS-03)
+## Demo
 
-**What fails today.**
-- **No memory between sessions.** Practice apps and chatbots score answers but forget the reasoning behind them. A student who adds denominators (`1/2 + 1/3 = 2/5`) on Monday gets a random fractions question on Thursday, or a generic "find the LCM" hint they have already ignored.
-- **Mastered topics keep coming back.** Nothing records that a mistake has been fixed, so the student re-drills it.
-- **Teachers see the wrong signal.** They get marks, not the shared misconception behind ten different wrong answers.
+| | |
+| --- | --- |
+| Video (3 minutes) | `<Add 3-minute demo video link>` |
+| Live app | `<Add live app URL or run locally / via Docker below>` |
+| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) *(add exported presentation PDF before final submission)* |
+| Problem statement | PS-03 · Adaptive Tutoring from Past Mistakes ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
-**Who it helps.**
-- **Students:** Madhyamik (Class X), HS and WBJEE Foundation students in West Bengal who reason in English, Bengali or Banglish. They get practice that remembers them.
-- **Teachers:** a teacher with 60 students gets a ranked list of the misconceptions hurting the batch, plus a plan and a printable worksheet for tomorrow's class.
+## The problem
 
-**What changes because অঙ্ক AI remembers.**
+Practice apps and generic chatbots score right or wrong answers, then immediately forget *why* the student slipped. A student who adds denominators (`1/2 + 1/3 = 2/5`) on Monday, or mistakes RMS voltage for peak AC voltage (`220 V`), receives unrelated questions or repeats a generic hint days later — while mastered concepts keep returning forever. Meanwhile, teachers receive raw marks instead of seeing the shared misconception slowing down the batch.
 
-| Step | What happens | Where in Geniffy |
+## What we built
+
+**অঙ্ক AI** ("Anko AI") is a role-isolated adaptive learning platform covering **4 exams and 20 subject tracks** (**143 official chapters**, **25 misconception traps × 3 variants = 75 questions** grounded in WBBSE Madhyamik, WBCHSE HS Science, WBJEE, and NEET UG papers and syllabi):
+
+| Exam | Scope | Subjects Covered |
 | --- | --- | --- |
-| **Save** | The student's literal answer and reasoning are saved with the date they said it, never an AI guess. | `memories.add({ messages: [{ role: "user" }], saidAt, labels })` |
-| **Return** | Days later the session opens on the student's active trap. A "Why am I being asked this?" card shows the date, how long ago it was, and the student's own quote. | `briefing({ cue })` inside `<memory>` tags |
-| **Retrieve** | The tutor's opener, feedback and free Q&A are grounded in that memory and the shared batch syllabus. | `briefing()` for the student and the batch space |
-| **Retire** | After 2/2 correct follow-ups, the old memories are corrected. The mistake stops being targeted but stays in history. | `memories.correct(id, note)` |
+| Madhyamik (WBBSE) | Class X only | Mathematics, Physical Science, Life Science, Bengali, English, History, Geography |
+| HS Science (WBCHSE) | Class XII only (Semester III + IV) | Mathematics, Physics, Chemistry, Biology, Computer Science, Bengali, English |
+| WBJEE | Class XI + XII | Mathematics, Physics, Chemistry |
+| NEET UG | Class XI + XII | Biology, Physics, Chemistry |
 
-A **Memory ON/OFF** switch shows the same tutor with and without Geniffy, so the difference is visible live.
+- **Students** sign in to their exam, switch across its subjects in the sidebar, pick any chapter (or **Auto** to target an active mistake), answer clickable MCQs or written questions with reasoning in English, বাংলা, or Banglish, toggle **Memory On / Off**, ask doubts in the read-only **Ask অঙ্ক AI** chatbot, view or open official per-subject syllabus PDFs, inspect or retire memories in **Memory Vault**, and erase all personal memory with **Forget Me**.
+- **Teachers** sign in locked to **one exam and one subject** (`403` enforced across roles, exams, and subjects), filter by chapter, inspect batch-wide misconception patterns with anonymized student reasoning quotes, click **Reopen Misconception** to override mastery, sync per-subject syllabus rules into Geniffy, query the read-only teacher **Ask অঙ্ক AI** copilot, and export or print a bilingual **Remedial Worksheet**.
 
----
+## How Geniffy is used
 
-## 2. Where and how Geniffy is used
+All Geniffy SDK calls live in one server-only module, [src/memory.ts](src/memory.ts). `GENIFFY_API_KEY` stays strictly on the server and never reaches the browser bundle.
 
-All Geniffy calls live in one server module, [src/memory.ts](src/memory.ts). It is the **only** file that imports `geniffy`. `GENIFFY_API_KEY` is read only from the server environment and never reaches the browser. A test scans `web/src` and the built `public/assets` to keep it that way.
-
-| Feature | Geniffy API | Code |
+| Step | What happens | Code |
 | --- | --- | --- |
-| One isolated space per student, `student_<id>` | `client.space(...)` via `space_for()` | [src/memory.ts](src/memory.ts#L231) |
-| Truth-only attempt saving: the student's own words as `role: "user"` messages, `saidAt` with `+05:30`, `externalId`, deterministic `labels` (question, topic, correct, misconception) | `memories.add()` via `remember()` / `buildAttemptMessage()` | [src/memory.ts](src/memory.ts#L383), [src/tutor.ts](src/tutor.ts#L772) |
-| Recall before the tutor speaks; delimiter-escaped `<memory source="student">` and `<memory source="batch">` blocks | `briefing({ cue })` via `recall()` / `recall_with_batch()` | [src/memory.ts](src/memory.ts#L368), [src/tutor.ts](src/tutor.ts#L169) |
-| Shared batch syllabus in `batch_madhyamik_2026` (idempotent by `externalId`) | `memories.addFile()` via `add_batch_file()` | [src/memory.ts](src/memory.ts#L763), [data/madhyamik_math_syllabus.md](data/madhyamik_math_syllabus.md) |
-| Async pipeline that never blocks a request: `pending_write → reading → learned`, then after mastery `correction_pending → corrected` (or `failed`); restart-safe | `sources.wait()` / `sources.get()` + `memories.list()` + `memories.correct()` | [src/store.ts](src/store.ts#L513) (`writeAttempt`, `pollReading`, `runCorrection`), [src/memory.ts](src/memory.ts#L528) |
-| Cold-start reconstruction: an empty local cache is rebuilt from Geniffy; the teacher can "Sync from Geniffy" | `sources.list()` + `memories.list()` | [src/store.ts](src/store.ts#L965) |
-| **Memory Vault** (student "What do you remember?" sheet): active vs retired memories, sources with `saidAt`, and a per-memory correct/retire | `context()`, `memories.list()`, `export()`, `sources.list()`, `memories.correct()` | [src/memory.ts](src/memory.ts#L592), [src/tutor.ts](src/tutor.ts#L1624) |
-| **Forget Me**: erases one student's space and local state, never the batch space | `client.forgetSpace("student_<id>")` | [src/memory.ts](src/memory.ts#L405), [src/tutor.ts](src/tutor.ts#L1654) |
-| Seeding 14 synthetic students into real spaces with past `saidAt` dates (idempotent) | `memories.add()` + `memories.addFile()` | [src/seed.ts](src/seed.ts) |
-| HTTP routes (`/api/memory/*`, `/api/tutor/*`, `/api/teacher/*`) | — | [src/server.ts](src/server.ts) |
-| Live roundtrip test: remember → wait → resolve → recall → correct → forget | all of the above | [tests/memory.test.ts](tests/memory.test.ts) |
+| **Save** | Stores each student's literal answer and own reasoning (`role: "user"`) with `saidAt` (`+05:30`), `externalId`, and deterministic `exam`, `subject`, `chapter`, and `misconception` labels — never AI guesses. Uploads shared batch syllabus notes idempotently (`batchfile:syllabus:<exam>:<subject>:<sha256>`). | [src/memory.ts](src/memory.ts) (`remember()`, `add_batch_file()`), [src/store.ts](src/store.ts) (`writeAttempt()`) |
+| **Return** | Days later (or across cold server restarts via signed `HttpOnly` cookies and disk-backed state), the student returns directly to an active trap inside their exam & subject; a **Memory Recall Active** card surfaces the exact date, days elapsed, and their own past quote. | [src/auth.ts](src/auth.ts), [src/store.ts](src/store.ts), [src/tutor.ts](src/tutor.ts) (`openTutorSession()`) |
+| **Retrieve** | Calls `briefing({ cue })` on both the student's isolated space and the shared batch space, escaping delimiters inside `<memory source="student">` and `<memory source="batch">`, plus live `context()`, `memories.list()`, and `sources.list()` in **Memory Vault** and cold-start sync. | [src/memory.ts](src/memory.ts) (`recall_with_batch()`, `inspect_student_memory()`), [src/tutor.ts](src/tutor.ts) |
+| **Continue** | Tutor openers, mistake feedback, and read-only **Ask অঙ্ক AI** replies adapt without repeating already mastered traps. Two consecutive correct answers (`2/2`) trigger `memories.correct(id, note)` asynchronously so the mistake stays in history without interrupting practice; teachers can inspect class-wide gaps or reopen a concept anytime. | [src/store.ts](src/store.ts) (`pollReading()`, `runCorrection()`), [src/tutor.ts](src/tutor.ts) (`recordStudentAttempt()`, `askStudentTutor()`, `askTeacherTutor()`) |
 
-**Safety rules in the code**
-- Only the student's own words are saved; AI replies and Ask answers are never written.
-- Student text is escaped before it goes inside `<memory>` (prompt-injection test included).
-- Every Geniffy call has a timeout; failures are logged with the request ID and secrets redacted.
-- The local engine keeps tutoring if Geniffy or the LLM is down.
+- **Spaces:** One isolated Geniffy space per student (`student_<id>`) for the 15-student cohort plus one shared syllabus space (`batch_madhyamik_2026`); never mixed across students, exams, or subjects.
+- **Data:** 100% synthetic student records (`15` seeded profiles via [src/seed.ts](src/seed.ts), with `arjun` starting cleanly at `0` attempts); transparent **Memory Vault** inspection & correction (`POST /api/memory/correct`); atomic **Forget Me** deletion via `client.forgetSpace("student_<id>")` (`DELETE /api/memory/me`) that never touches the batch space.
+- **Additional Geniffy files:** [src/server.ts](src/server.ts) (HTTP routes & RBAC), [src/seed.ts](src/seed.ts) (idempotent cohort + syllabus seeding), and [tests/memory.test.ts](tests/memory.test.ts) (live Geniffy remember → wait → resolve → recall → correct → forget roundtrip test).
 
----
+## Impact
 
-## 3. Architecture
+- **Eliminates silent repeat mistakes:** Traps surface across sessions (`2/2` consecutive independent solves required to retire) instead of getting buried in single-session scores.
+- **Zero wasted drill on mastered skills:** Retired misconceptions are removed from active targeting while remaining auditable in history.
+- **Misconception-first classroom prep:** Teachers immediately identify shared conceptual blockers per chapter across a batch and generate bilingual remedial plans and printable worksheets in one click.
+- **Non-blocking responsiveness:** Async background polling (`pending_write → reading → learned → correction_pending → corrected`) keeps tutor interactions instant while Geniffy extracts and retires memories in the background.
+
+## How it works
 
 ```mermaid
 flowchart LR
   UI["React 19 + Vite + Tailwind<br/>web/src → built into public/"]
   subgraph Server["Bun + Express 5 · src/server.ts"]
-    AUTH["HMAC-SHA256 signed HttpOnly cookie<br/>src/auth.ts (student / teacher)"]
-    TUTOR["src/tutor.ts<br/>grading · sessions · teacher radar"]
+    AUTH["HMAC-SHA256 signed HttpOnly cookie<br/>src/auth.ts · student: exam · teacher: exam + one subject"]
+    TUTOR["src/tutor.ts<br/>grading · scoped sessions · teacher radar &amp; Ask"]
+    CUR["src/curriculum/*<br/>4 exams · 20 subjects · 143 chapters · 75 questions"]
     STORE["src/store.ts<br/>atomic cache + background reconciler"]
     MEM["src/memory.ts<br/>ONLY geniffy importer"]
   end
-  GEN[("Geniffy Cloud<br/>student_&lt;id&gt; × 14<br/>batch_madhyamik_2026")]
+  GEN[("Geniffy Cloud<br/>student_&lt;id&gt; × 15<br/>batch_madhyamik_2026")]
+  PDF[("data/syllabi/*.pdf<br/>20 official extracts")]
   LLM["Gemini gemini-3.5-flash-lite / OpenAI<br/>(optional, 10 s timeout)"]
   LOCAL["Deterministic bilingual engine<br/>(fallback)"]
   DISK[("data/cohort_state.json<br/>gitignored cache")]
 
   UI -- "fetch, same-origin cookie" --> AUTH --> TUTOR
+  TUTOR --> CUR
   TUTOR --> STORE --> MEM --> GEN
   TUTOR --> MEM
+  AUTH --> PDF
   TUTOR -- "plain-text replies" --> LLM
   TUTOR -. "on error / no key" .-> LOCAL
   STORE --> DISK
 ```
 
-- **Identity** always comes from the verified cookie, never from the request body. Signed cookies survive server restarts.
-- **Diagnosis is deterministic** (trap answers plus EN/বাংলা/Banglish reasoning keywords). The LLM only *phrases* replies, and its output is cleaned to plain text with Unicode maths (`x²`, `√3`, `30°`).
+- **Auth & isolation:** Signed `HttpOnly` cookies carry the student's exam or the teacher's single `(exam, subject)` lock against a server-side allowlist and survive server restarts.
+- **Prompt safety & determinism:** Student reasoning is sanitized against `</memory>` delimiter escapes before prompt injection. Concept diagnosis and grading (`written` + A/B/C/D `MCQ`) are deterministic; optional Gemini/OpenAI only phrases replies cleanly in plain text (`অঙ্ক AI`, Unicode math), falling back seamlessly to the local bilingual engine if offline.
 
----
+## Project structure
 
-## 4. Setup, run and test
+```text
+.
+├── README.md                    # project overview, Geniffy integration & setup
+├── Dockerfile                   # container build for Bun + Vite frontend + API server
+├── .dockerignore                # excludes local cache, secrets & node_modules from image
+├── .env.example                 # required & optional environment variable placeholders
+├── .gitignore                   # ignores .env, data/cohort_state.json, node_modules, dist
+├── package.json                 # Bun scripts & backend dependencies
+├── data/
+│   ├── madhyamik_math_syllabus.md
+│   ├── anko_multi_exam_syllabus.md
+│   └── syllabi/                 # 20 clean per-subject official syllabus PDF extracts
+├── scripts/
+│   └── build-syllabi.ts         # deterministic pdf-lib syllabus extractor & Markdown generator
+├── src/
+│   ├── memory.ts                # ONLY file importing geniffy SDK
+│   ├── auth.ts                  # HMAC-SHA256 signed HttpOnly cookie sessions & RBAC
+│   ├── store.ts                 # atomic disk cache + background extraction/correction reconciler
+│   ├── tutor.ts                 # deterministic grading, memory-grounded tutor & teacher radar/Ask
+│   ├── seed.ts                  # idempotent synthetic cohort + syllabus seeder
+│   ├── server.ts                # Express 5 API + syllabus PDF & built SPA hosting
+│   └── curriculum/              # 4 exam banks, taxonomy (143 chapters), Ask suggestions & cohort
+├── web/
+│   └── src/                     # React 19 + Vite + Tailwind CSS v4 frontend (Student, Teacher, Vault, Ask অঙ্ক AI)
+├── public/                      # production frontend bundle served by src/server.ts
+└── tests/                       # 4 suites (25 tests total): memory, tutor, teacher, inspector
+```
+
+## Run it locally
 
 Requires [Bun](https://bun.sh) 1.4+.
 
-```powershell
-Copy-Item .env.example .env
-```
-
-Edit `.env`:
-- `GENIFFY_API_KEY`: required for memory ([get a key](https://geniffy.com/app/keys)).
-- `SESSION_SECRET`: a long random string.
-- Optional: `GEMINI_API_KEY` and/or `OPENAI_API_KEY`.
-
-```powershell
+```bash
+git clone https://github.com/abhinababyte/Anko_AI.git
+cd Anko_AI
+cp .env.example .env    # add GENIFFY_API_KEY, SESSION_SECRET, and optional GEMINI_API_KEY / OPENAI_API_KEY
 bun install
-```
-
-```powershell
 bun run install:web
-```
-
-```powershell
 bun run build:web
-```
-
-```powershell
 bun run seed
-```
-
-```powershell
 bun run start
 ```
 
-Open http://localhost:3000.
+Open `http://localhost:3000`.
 
-- **Hot reload:** use `bun run dev` for the API. For UI work, also run `bun run dev:web` (Vite on :5173, proxying `/api` to :3000).
-- **Seed:** `bun run seed` writes the synthetic cohort and uploads the syllabus. Its log reports `uploaded new` the first time and `reused existing` / `already there` afterwards. `bun run seed --reset` also realigns the local cache. Give Geniffy about a minute to extract memories; the server's reconciler moves every attempt to `learned` / `corrected` on its own.
+- **Hot reload:** `bun run dev` (API) and `bun run dev:web` (Vite on `:5173`, proxying `/api` to `:3000`).
+- **Docker / cloud deployment:** Includes [Dockerfile](Dockerfile). Set `GENIFFY_API_KEY`, a 32+ character random `SESSION_SECRET`, and optionally `GEMINI_API_KEY` / `OPENAI_API_KEY` in the host environment (`NODE_ENV=production` requires `SESSION_SECRET`). On first boot without `data/cohort_state.json`, the container automatically seeds idempotently before starting `src/server.ts`.
+- **Typechecks & full test suite (25 tests across 4 suites):**
+  - `bun run typecheck`
+  - `bun run typecheck:web`
+  - `bun run test` — runs [tests/memory.test.ts](tests/memory.test.ts), [tests/tutor.test.ts](tests/tutor.test.ts), [tests/teacher.test.ts](tests/teacher.test.ts), and [tests/inspector.test.ts](tests/inspector.test.ts) (memory test 4 runs a live Geniffy roundtrip on a throwaway `selftest_*` space when `GENIFFY_API_KEY` is set, then forgets it).
 
-**Checks**
+Never commit `.env`. Keep `GENIFFY_API_KEY` in server code only.
 
-```powershell
-bun run typecheck
-```
+## Tech stack
 
-```powershell
-bun run typecheck:web
-```
-
-```powershell
-bun run test
-```
-
-`bun run test` runs 20 tests in 4 suites. The live Geniffy roundtrip (memory test 4) runs only when `GENIFFY_API_KEY` is set and uses a throwaway `selftest_*` space that it forgets afterwards.
-
-| Suite | Covers |
+| Layer | Choice |
 | --- | --- |
-| [tests/memory.test.ts](tests/memory.test.ts) | auth signing and isolation, prompt injection, atomic persistence and reconciler recovery, live Geniffy roundtrip |
-| [tests/tutor.test.ts](tests/tutor.test.ts) | 5 traps × 3 variants, EN/বাংলা/Banglish diagnosis, Memory ON vs OFF, streak and mastery, read-only Ask |
-| [tests/teacher.test.ts](tests/teacher.test.ts) | cohort radar, teacher reopen override, RBAC over HTTP, idempotent `addFile`, seed without a key |
-| [tests/inspector.test.ts](tests/inspector.test.ts) | active/retired split, `POST /api/memory/correct`, LLM timeout fallback, Forget Me scope, plain-text LLM cleanup, no `added_at` in the UI bundle |
+| Frontend | React 19, Vite 8, Tailwind CSS v4, shadcn/ui (Radix UI), Motion, GSAP, Lucide, Three.js / React Three Fiber (lazy login scene), self-hosted Fontsource fonts |
+| Backend | Bun (`1.4+`), TypeScript, Express 5, HMAC-SHA256 cookie auth |
+| AI model | Optional Google Gemini (`gemini-3.5-flash-lite`) / OpenAI (`gpt-4o-mini`) phrasing with deterministic bilingual fallback |
+| Memory | [Geniffy](https://docs.geniffy.com) SDK (`geniffy` 0.8) |
+| PDF tooling | `pdf-lib` (`scripts/build-syllabi.ts`) |
 
----
+## Team
 
-## 5. Three-minute demo script
-
-The app opens on a **role-isolated login page**: students and the teacher get separate workspaces, and neither can see the other's controls.
-
-**Before recording:** run `bun run seed` and `bun run start`, then open http://localhost:3000.
-- **If you rehearsed with Arjun:** sign in as Arjun, open **Memory Vault** → **Forget Me** and confirm. This empties only `student_arjun`, so the demo starts from a blank memory.
-- **Avoid the stepper's Reset button during a live demo.** It rebuilds every student's *local* cache from the baseline. If you do use it, click **Sync Cohort** in the teacher workspace afterwards to realign the radar with Geniffy.
-
-| Time | Do this | Say this |
+| Name | Role | GitHub |
 | --- | --- | --- |
-| 0:00 | Login page: the **Student Tutor** / **Teacher Batch View** role tabs, the live memory trace and the 3D memory graph. Type `teacher` into the student field to show the role check ("That is the educator ID…"). Then click the **Arjun — Fresh Start** quick profile. | "Students and teachers enter separate workspaces. Arjun's memory space is empty." |
-| 0:15 | Student workspace, session date 2026-12-10. In the header stepper, click **1 Save** (on a phone: **1. Wrong (2/5)**). The answer `2/5` and the chip *"I added the numerators 1+1=2 and the denominators 2+3=5."* are filled in. Click **Submit & Check Answer** to get the **Concept Slip Caught · Step-by-Step Feedback** card. | "We save only what he said, with the session's date." |
-| 0:35 | In the right rail **Active Mistake Memory**, open **Activity**: *Saving → Indexing → Saved* (about 10–15 s). **Traps (1)** shows the active mistake. | "Geniffy extracts it in the background; the request never waits." |
-| 0:50 | Click **2 Return** (on a phone: **2. +3 Days**), and the date becomes 2026-12-13. The **Memory Recall Active · 3 days ago · "2/5"** badge appears above a fresh fractions question. Expand it: *First seen 2026-12-10*, his past answer and reasoning, and *Recalled from past sessions*. Click **3 Recall** to re-run the briefing (the date stays the same). | "Three days later the tutor opens on his exact mistake, in his own words." |
-| 1:10 | Open **How অঙ্ক AI adapts this question from your history** to show the `<memory>` block. Flip **Memory On** to off: the recall badge disappears and the tutor becomes generic. Flip it back on. Optionally click **Read Aloud**. | "Same tutor, with and without memory." |
-| 1:25 | Click **4 Retire** (on a phone: **3. Correct**) → **Submit & Check Answer** (streak 1/2). Repeat on the next question to reach **2/2 Mastery Achieved · Mistake Retired** and the *Concept mastered* toast. | "Two right answers in a row retire the mistake with `memories.correct()`." |
-| 1:50 | Ask *"১/২ আর ১/৩ যোগ কীভাবে করব?"* in **Ask Tutor Anything** (read-only). Switch the header to **বাংলা**, then open the **Topic** menu and pick **Fractions** to show a fresh question on demand. | "Bengali and Banglish work end to end; Ask never writes to memory." |
-| 2:05 | Click **Memory Vault**: the **Memory Summary** (`context()`), **Active Memories** vs **Mastered & Retired History**, and **Saved Sources** with dates. Click **Correct / Retire** on one memory. Click **Forget Me**, then **Keep memory** to cancel. | "Students can see, correct and erase what the tutor remembers." |
-| 2:25 | **Switch Role** → **Teacher Batch View** → **Sign in as Batch Teacher**. Show the 4 KPIs (Total Students, Active Concept Traps, Most Common Mistake, Syllabus Status) and the **Batch Misconception Breakdown** with a filter pill. Click a student chip to open the **Student Drill-Down & Memory Override** (a bottom sheet on a phone) with **Reopen Misconception**. Then point at **Tomorrow's Remedial Plan** and the **Shared Class Syllabus** (`batch_madhyamik_2026`). | "14 synthetic students in real Geniffy spaces, grouped by misconception, not marks." |
-| 2:45 | **Remedial Worksheet Studio**: switch to **বাংলা** and click **Print Worksheet** (or **Download (.md)**). | "Tomorrow's class, printed from what the batch actually got wrong." |
+| Abhinaba Mandal | Full-Stack, Curriculum & Geniffy Integration | [@abhinababyte](https://github.com/abhinababyte) |
+| Srija Ray | Frontend UI & Design System | [@coderranger2](https://github.com/coderranger2) |
+
+## Submission checklist
+
+- [x] The demo shows save, return, retrieve and continue
+- [x] Geniffy is used in the core flow, with links to the files above
+- [ ] The 3-minute video and the slides (`docs/slides.pdf`) are linked
+- [x] `.env.example` is included and no keys are committed
+- [ ] The developer feedback form is submitted
+
+## Rulebook & third-party disclosures
+
+- **All student data is synthetic:** Every profile and attempt in [src/curriculum/cohort.ts](src/curriculum/cohort.ts) is synthetic test data created for Studio1 Buildathon 2026; zero real student records are used.
+- **Official documents:** Past-paper items and official syllabi in [data/syllabi/](data/syllabi/) belong to WBBSE (Madhyamik), WBCHSE (Higher Secondary), WBJEEB (WBJEE), and NTA / NMC (NEET UG), with copyright remaining with those boards/agencies.
+- **Security:** `.env`, `.env.local`, and `data/cohort_state.json` are gitignored; API keys stay strictly server-side.
+- **Third-party libraries:** Listed in Tech stack above plus `multer`, `dotenv`, `sonner`, `vaul`, `number-flow`, `class-variance-authority`, `clsx`, `tailwind-merge`. All remaining application code, curriculum taxonomy/variants, misconception rules, and 3D scene components are original to this project.
 
 ---
 
-## 6. Rulebook and third-party disclosures
-
-- **All data is synthetic.** The 14 students and every attempt in [src/data.ts](src/data.ts) are test data generated for this buildathon; no real student data is used. The syllabus notes in [data/madhyamik_math_syllabus.md](data/madhyamik_math_syllabus.md) were written for this project.
-- **No secrets in the repo.**
-  - **Gitignored:** `.env`, `.env.local`, `data/cohort_state.json`, `node_modules/`, `dist/` and `*.log`.
-  - **Template only:** `.env.example` holds placeholders.
-  - **Browser:** API keys never reach the browser.
-- **Open-source and third-party software used:**
-
-| Area | Packages / services |
-| --- | --- |
-| Runtime and server | [Bun](https://bun.sh), TypeScript, [Express 5](https://expressjs.com), multer, dotenv |
-| Memory | [Geniffy SDK](https://docs.geniffy.com) (`geniffy` 0.8) and Geniffy Cloud |
-| Optional LLMs | Google Gemini API (`gemini-3.5-flash-lite`), OpenAI API (`gpt-4o-mini`) |
-| Frontend | [React 19](https://react.dev), [Vite 8](https://vite.dev), [Tailwind CSS 4](https://tailwindcss.com) |
-| UI components | [shadcn/ui](https://ui.shadcn.com) (generated into `web/src/components/ui`) on [Radix UI](https://www.radix-ui.com), class-variance-authority, clsx, tailwind-merge |
-| Interaction | [Motion](https://motion.dev) (`motion/react`), [GSAP](https://gsap.com) + [`@gsap/react`](https://gsap.com/resources/React/) (step-feedback animation), [Sonner](https://sonner.emilkowal.ski), [Vaul](https://vaul.emilkowal.ski), [NumberFlow](https://number-flow.barvian.me), [Lucide](https://lucide.dev) icons |
-| 3D (login page only, lazy-loaded) | [three.js](https://threejs.org) (`three`, `@types/three`), [React Three Fiber](https://r3f.docs.pmnd.rs) (`@react-three/fiber`) |
-| Fonts (self-hosted) | [Fontsource](https://fontsource.org): Plus Jakarta Sans, Noto Sans Bengali, JetBrains Mono |
-| Testing and audit | Node `assert`; `playwright-core` was used locally for the visual audit and is not a project dependency |
-
-All other code, including the 3D memory polyhedron scene, is original to this project.
+<p align="center">Built at <a href="https://www.buildathon.studio1hq.com">Buildathon 2026</a> by Studio1 · Memory by <a href="https://geniffy.com">Geniffy</a></p>

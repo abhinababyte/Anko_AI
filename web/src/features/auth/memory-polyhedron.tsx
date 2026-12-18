@@ -157,7 +157,7 @@ function PolyhedronScene({
             : node.tone === "amber"
               ? "#D97706"
               : node.tone === "teal"
-                ? "#0D6E6E"
+                ? "#0B5E73"
                 : "#14171A";
         return (
           <mesh

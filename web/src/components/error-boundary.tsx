@@ -62,7 +62,7 @@ function CrashCard({ error, onRetry }: { error: Error; onRetry: () => void }) {
         </Button>
         <Button type="button" variant="ghost" onClick={() => void signOut()}>
           <LogOut aria-hidden="true" />
-          {t("switchRoleBtn")}
+          {t("signOutBtn")}
         </Button>
       </div>
     </div>

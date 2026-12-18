@@ -37,7 +37,7 @@ export function MisconceptionRadar({
 }) {
   const { t, lang } = useApp();
   const ranked = overview?.rankedMisconceptions ?? [];
-  const totalStudents = overview?.metrics.totalStudents || 14;
+  const totalStudents = overview?.metrics.totalStudents || 1;
 
   const rankIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -144,7 +144,11 @@ export function MisconceptionRadar({
                       <span className="tnum shrink-0 font-mono text-xs font-bold text-faint">0{rankIndex.get(id)}</span>
                       <div className="min-w-0">
                         <div className="truncate text-xs font-bold text-foreground">{title}</div>
-                        <div className="truncate text-[0.68rem] text-muted-foreground">{r.misconception.topic}</div>
+                        <div className="truncate text-[0.68rem] text-muted-foreground">
+                          {r.misconception.topic}
+                          {r.misconception.chapterTitleEn &&
+                            ` · ${lang === "bn" ? r.misconception.chapterTitleBn ?? r.misconception.chapterTitleEn : r.misconception.chapterTitleEn}`}
+                        </div>
                       </div>
                     </div>
 
@@ -231,8 +235,11 @@ export function MisconceptionRadar({
       {ranked.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by misconception">
           {[
-            { id: "all", label: "All Concepts" },
-            ...ranked.map((r) => ({ id: r.misconception.id, label: `${r.misconception.topic} (${r.activeStudents.length})` })),
+            { id: "all", label: lang === "bn" ? "সব ধারণা" : "All Concepts" },
+            ...ranked.map((r) => ({
+              id: r.misconception.id,
+              label: `${lang === "bn" ? r.misconception.topicBn : r.misconception.topic} (${r.activeStudents.length})`,
+            })),
           ].map((o) => (
             <button
               key={o.id}

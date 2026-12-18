@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { MISCONCEPTIONS, findQuestion } from "./data.js";
 import * as memoryModule from "./memory.js";
 import type { CorrectionResult, MemoryRecord, RememberOpts, SourceRecord } from "./memory.js";
 
@@ -526,6 +527,9 @@ export class CohortStore {
           kind: "attempt",
           attempt_id: a.id,
           question_id: a.questionId,
+          exam: findQuestion(a.questionId)?.examId ?? "madhyamik",
+          subject: findQuestion(a.questionId)?.subjectId ?? "mathematics",
+          chapter: findQuestion(a.questionId)?.chapterId ?? "general",
           topic: a.topic,
           correct: a.correct,
           targets: a.targetMisconception ?? "none",
@@ -682,7 +686,14 @@ export class CohortStore {
         externalId,
         saidAt: new Date(),
         title: `Mastered ${tag}`,
-        labels: { kind: "mastery_note", misconception: tag, mastered_at: m.masteredAt ?? "" },
+        labels: {
+          kind: "mastery_note",
+          misconception: tag,
+          mastered_at: m.masteredAt ?? "",
+          exam: MISCONCEPTIONS[tag]?.examId ?? "madhyamik",
+          subject: MISCONCEPTIONS[tag]?.subjectId ?? "mathematics",
+          chapter: MISCONCEPTIONS[tag]?.chapterId ?? "general",
+        },
       }));
     const cur = this.state.students[studentId]?.misconceptions[tag];
     if (cur) cur.fallbackNoteSourceId = src.id;

@@ -6,8 +6,10 @@
  *
  * - Each historical attempt -> remember() in student_<id> with
  *   externalId "attempt:seed-<id>-<n>", its real past saidAt and the same labels
- *   the live app writes (kind, attempt_id, question_id, topic, correct, targets, misconception).
- * - Each pre-mastered misconception -> a "mastery_note" source, and its wrong attempts are
+ *   the live app writes (kind, attempt_id, question_id, topic, correct, targets, misconception),
+ *   plus the V2 curriculum labels exam, subject and chapter.
+ * - Each pre-mastered misconception -> a "mastery_note" source (labelled with its exam / subject /
+ *   chapter), and its wrong attempts are
  *   queued as correction_pending so the server's reconciler runs memories.correct().
  * - data/madhyamik_math_syllabus.md -> batch_madhyamik_2026 once (idempotent add_batch_file).
  * - 2 students at a time, a short pause between writes, retries on rate limits.
@@ -15,7 +17,7 @@
  *   reconciler delivers them once a key is configured) and exits 0.
  */
 import "dotenv/config";
-import { createInitialStudents, STUDENT_PROFILES } from "./data.js";
+import { createInitialStudents, findQuestion, MISCONCEPTIONS, STUDENT_PROFILES, type StudentRecord } from "./data.js";
 import {
   BATCH_SPACE_ID,
   buildAttemptMessage,
@@ -63,10 +65,30 @@ async function rememberOnce(
   }
 }
 
-async function seedStudentToGeniffy(state: StudentState): Promise<StudentReport> {
+/** Exam / subject / chapter of a seeded attempt, as recorded by the synthetic cohort. */
+interface AttemptCurriculum {
+  examId: string;
+  subjectId: string;
+  chapterId: string;
+}
+
+function curriculumIndex(cohort: Record<string, StudentRecord>): Map<string, AttemptCurriculum> {
+  const index = new Map<string, AttemptCurriculum>();
+  for (const record of Object.values(cohort)) {
+    for (const a of record.attempts) index.set(a.id, { examId: a.examId, subjectId: a.subjectId, chapterId: a.chapterId });
+  }
+  return index;
+}
+
+async function seedStudentToGeniffy(
+  state: StudentState,
+  curriculum: Map<string, AttemptCurriculum> = new Map()
+): Promise<StudentReport> {
   const report: StudentReport = { studentId: state.id, created: 0, skipped: 0, notes: 0, errors: [] };
 
   for (const a of state.attempts) {
+    const q = findQuestion(a.questionId);
+    const rec = curriculum.get(a.id);
     try {
       const { source, created } = await rememberOnce(state.id, buildAttemptMessage(a), {
         externalId: `attempt:${a.id}`,
@@ -76,6 +98,9 @@ async function seedStudentToGeniffy(state: StudentState): Promise<StudentReport>
           kind: "attempt",
           attempt_id: a.id,
           question_id: a.questionId,
+          exam: q?.examId ?? rec?.examId ?? "madhyamik",
+          subject: q?.subjectId ?? rec?.subjectId ?? "mathematics",
+          chapter: q?.chapterId ?? rec?.chapterId ?? "general",
           topic: a.topic,
           correct: a.correct,
           targets: a.targetMisconception ?? "none",
@@ -95,12 +120,20 @@ async function seedStudentToGeniffy(state: StudentState): Promise<StudentReport>
   for (const m of Object.values(state.misconceptions)) {
     if (m.status !== "mastered") continue;
     const lastWrong = [...state.attempts].reverse().find((a) => a.misconception === m.tag && !a.correct);
+    const def = MISCONCEPTIONS[m.tag];
     try {
       const { source, created } = await rememberOnce(state.id, masteryNote(m.tag, m, lastWrong?.questionId), {
         externalId: `mastery:${m.tag}:${m.masteredAt ?? "unknown"}`,
         saidAt: m.masteredAt,
         title: `Mastered ${m.tag}`,
-        labels: { kind: "mastery_note", misconception: m.tag, mastered_at: m.masteredAt ?? "" },
+        labels: {
+          kind: "mastery_note",
+          misconception: m.tag,
+          mastered_at: m.masteredAt ?? "",
+          exam: def?.examId ?? "madhyamik",
+          subject: def?.subjectId ?? "mathematics",
+          chapter: def?.chapterId ?? "general",
+        },
       });
       m.fallbackNoteSourceId = source.id;
       if (created) report.notes++;
@@ -137,6 +170,7 @@ export async function runSeed(opts: { reset?: boolean; store?: CohortStore } = {
   await store.load();
   const live = is_geniffy_configured();
   const cohort = createInitialStudents(todayIst()); // history dated 1–10 days before today
+  const curriculum = curriculumIndex(cohort);
   const states = Object.fromEntries(
     Object.entries(cohort).map(([id, r]) => [id, toStudentState(r, { memoryStatus: "pending_write" })])
   );
@@ -155,7 +189,7 @@ export async function runSeed(opts: { reset?: boolean; store?: CohortStore } = {
     const ids = Object.keys(states);
     reports.push(
       ...(await mapLimit(ids, STUDENT_CONCURRENCY, async (id) => {
-        const r = await seedStudentToGeniffy(states[id]!);
+        const r = await seedStudentToGeniffy(states[id]!, curriculum);
         console.log(
           `[seed] student_${id.padEnd(8)} +${r.created} new, ${r.skipped} already there, ${r.notes} mastery notes` +
             (r.errors.length ? `, ${r.errors.length} errors` : "")

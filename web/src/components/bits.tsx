@@ -40,7 +40,7 @@ export function StatusPill({ tone, children, title }: { tone: "ok" | "warn" | "n
 export function SectionTitle({ title, subtitle, children, className }: { title: ReactNode; subtitle?: ReactNode; children?: ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5", className)}>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(100%,15rem)] flex-1">
         <h2 className="font-editorial text-[1.28rem] leading-tight font-semibold tracking-[-0.02em] text-foreground">{title}</h2>
         {subtitle && <p className="mt-1 max-w-[64ch] text-sm text-muted-foreground">{subtitle}</p>}
       </div>

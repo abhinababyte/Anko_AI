@@ -188,7 +188,7 @@ export function DrillPanel({
         {drill.timeline.map((a) => (
           <TimelineItem key={a.id} tone={a.correct ? "emerald" : "amber"}>
             <span className="inline-flex flex-wrap items-center gap-1.5">
-              <span>{a.date} · {a.topic || "Math Question"}</span>
+              <span>{a.date} · {a.topic || "Practice question"}</span>
               <span className={cn("inline-flex items-center gap-0.5 font-semibold", a.correct ? "text-primary" : "text-terra")}>
                 {a.correct ? <Check className="size-3" aria-hidden="true" /> : <X className="size-3" aria-hidden="true" />}
                 “{a.answer}”

@@ -4,14 +4,18 @@ import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import type { Lang } from "@/lib/types";
 import { BrandLockup } from "@/components/brand";
+import { examName, subjectName } from "@/lib/curriculum";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
 export function AppHeader() {
-  const { t, lang, setLang, user, bootstrap, signOut, setMemoryVaultOpen, studentStepper } = useApp();
+  const { t, lang, setLang, user, bootstrap, signOut, setMemoryVaultOpen, studentStepper, subjectId } = useApp();
   const [signingOut, setSigningOut] = useState(false);
 
   const studentProfile = user?.role === "student" ? bootstrap?.students.find((s) => s.id === user.userId) : null;
+  const examLabel = examName(bootstrap, user?.exam ?? studentProfile?.examId, lang) || user?.examLabel || studentProfile?.exam;
+  const lockedSubject = user?.role === "teacher" ? subjectName(bootstrap, user.subject, lang) || user.subjectLabel : null;
+  const studentSubject = user?.role === "student" ? subjectName(bootstrap, subjectId, lang) : null;
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -23,7 +27,7 @@ export function AppHeader() {
   };
 
   return (
-    <header className="print-hide sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-[4px]">
+    <header className="print-hide sticky top-0 z-30 border-b border-border bg-[#F4F8FC]/92 backdrop-blur-[6px]">
       <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
         {/* Left: Brand + Active User & Class/Exam */}
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
@@ -40,10 +44,18 @@ export function AppHeader() {
                   <UserRound className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 )}
                 <span className="truncate">{user.displayName}</span>
-                {studentProfile?.exam && (
-                  <span className="hidden text-muted-foreground sm:inline">· {studentProfile.exam}</span>
+                {examLabel && <span className="hidden text-muted-foreground sm:inline">· {examLabel}</span>}
+                {lockedSubject && (
+                  <span className="hidden text-muted-foreground sm:inline" title={`${t("lockedScope")} ${examLabel} · ${lockedSubject}`}>
+                    · {lockedSubject}
+                  </span>
                 )}
               </div>
+              {studentSubject && (
+                <span className="hidden items-center rounded-[7px] border border-teal-line bg-cobalt-tint px-2 py-1 text-[0.7rem] font-bold text-cobalt-ink xl:inline-flex">
+                  {studentSubject}
+                </span>
+              )}
             </>
           )}
         </div>
@@ -140,7 +152,7 @@ export function AppHeader() {
           </nav>
         )}
 
-        {/* Right: EN/বাংলা + Memory Vault (Student) + Switch Role */}
+        {/* Right: EN/বাংলা + Memory Vault (Student) + Sign Out */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Segmented<Lang>
             size="sm"
@@ -176,11 +188,11 @@ export function AppHeader() {
               className="h-8 bg-white px-2.5 text-xs"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              aria-label={t("switchRoleBtn")}
-              title={t("switchRoleBtn")}
+              aria-label={t("signOutBtn")}
+              title={t("signOutBtn")}
             >
               <LogOut className="size-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{t("switchRoleBtn")}</span>
+              <span className="hidden sm:inline">{t("signOutBtn")}</span>
             </Button>
           )}
         </div>

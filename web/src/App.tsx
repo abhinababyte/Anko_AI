@@ -8,6 +8,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceBootSkeleton } from "@/components/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoginPage } from "@/features/auth/login-page";
+import { useMediaQuery } from "@/lib/helpers";
 import { useApp } from "@/state/app-state";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -18,6 +19,9 @@ const TeacherWorkspace = lazy(() => import("@/features/teacher/teacher-workspace
 
 export function App() {
   const { user, authLoading, bootError, reloadBootstrap, t } = useApp();
+  // toasts stay clear of the bottom-right "Ask অঙ্ক AI" launcher and its chat panel:
+  // bottom-left on wider screens, top (under the sticky header) on phones
+  const phone = useMediaQuery("(max-width: 639px)");
 
   return (
     <TooltipProvider>
@@ -50,7 +54,7 @@ export function App() {
         >
           <AppHeader />
 
-          <div className="app-shell mx-auto w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 pt-4 pb-10">
+          <div className="app-shell mx-auto w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 pt-4 pb-20 md:pb-8">
             {bootError && (
               <ErrorBanner
                 message={`Could not reach the API: ${bootError}`}
@@ -66,15 +70,15 @@ export function App() {
               </Suspense>
             </ErrorBoundary>
 
-            <AppFooter className="mt-10" />
+            <AppFooter className="mt-6" />
           </div>
         </motion.div>
       )}
 
       <Toaster
-        position="bottom-right"
-        offset={{ bottom: 18, right: 20 }}
-        mobileOffset={{ bottom: 12, right: 12, left: 12 }}
+        position={phone ? "top-center" : "bottom-left"}
+        offset={{ bottom: 18, left: 20 }}
+        mobileOffset={{ top: 64, right: 12, left: 12 }}
         visibleToasts={2}
         duration={3200}
         gap={8}

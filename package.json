@@ -15,6 +15,7 @@
     "test:teacher": "bun run tests/teacher.test.ts",
     "test:inspector": "bun run tests/inspector.test.ts",
     "seed": "bun run src/seed.ts",
+    "build:syllabi": "bun run scripts/build-syllabi.ts",
     "install:web": "bun install --cwd=web",
     "dev:web": "bun --cwd=web run dev",
     "build:web": "bun --cwd=web run build",
@@ -38,5 +39,8 @@
     "multer": "^2.5.0",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2"
+  },
+  "devDependencies": {
+    "pdf-lib": "^1.17.1"
   }
 }

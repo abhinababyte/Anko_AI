@@ -2,12 +2,26 @@
  * Stateless, HMAC-SHA256 signed HttpOnly session cookies.
  *
  * Token format: v1.<base64url(JSON claims)>.<base64url(HMAC-SHA256)>
- * Identity (uid + role) is derived strictly from the verified cookie, never from
- * req.body / req.query, and survives full server restarts.
+ * Identity (uid + role) and scope (exam, and for teachers one subject) are derived strictly
+ * from the verified cookie, never from req.body / req.query, and survive full server restarts.
+ *
+ * Scope rules (V2):
+ *  - a student cookie carries their own exam (STUDENT_PROFILES[uid].examId) and never a subject;
+ *  - a teacher cookie is locked to exactly one (exam, subject) pair of EXAM_SUBJECTS.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
-import { STUDENT_PROFILES } from "./data.js";
+import {
+  EXAM_META,
+  STUDENT_PROFILES,
+  SUBJECT_META,
+  TEACHER_PROFILES,
+  examHasSubject,
+  isExamId,
+  isSubjectId,
+  type ExamId,
+  type SubjectId,
+} from "./data.js";
 
 export type Role = "student" | "teacher";
 
@@ -15,9 +29,19 @@ export interface SessionClaims {
   v: 1;
   uid: string;
   role: Role;
+  /** Student: their exam. Teacher: the locked exam. */
+  exam?: ExamId;
+  /** Teacher only: the one locked subject of `exam`. */
+  subject?: SubjectId;
   iat: number;
   exp: number;
 }
+
+/** A teacher who signs in without choosing a scope (legacy clients) is locked to this pair. */
+export const DEFAULT_TEACHER_SCOPE: Readonly<{ exam: ExamId; subject: SubjectId }> = Object.freeze({
+  exam: "madhyamik",
+  subject: "mathematics",
+});
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -31,11 +55,11 @@ declare global {
 
 /** Every synthetic cohort student (test data only) can sign in; derived from data.ts so they never drift. */
 export const STUDENT_IDS: readonly string[] = Object.freeze(Object.keys(STUDENT_PROFILES));
-export const TEACHER_IDS: readonly string[] = Object.freeze(["teacher"]);
+export const TEACHER_IDS: readonly string[] = Object.freeze(Object.keys(TEACHER_PROFILES));
 
 export const DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   ...Object.fromEntries(Object.values(STUDENT_PROFILES).map((p) => [p.id, p.name])),
-  teacher: "Batch Teacher",
+  ...Object.fromEntries(Object.values(TEACHER_PROFILES).map((t) => [t.id, t.name])),
 });
 
 export function roleFor(userId: string): Role | null {
@@ -77,21 +101,42 @@ function hmac(data: string, secret = getSecret()): Buffer {
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
+/** The exam a student is enrolled in (their cookie's exam, else their profile). */
+export function studentExamOf(uid: string): ExamId | undefined {
+  return STUDENT_PROFILES[uid]?.examId;
+}
+
+/**
+ * Signs a session. Students are bound to their own exam (default: their profile's exam);
+ * teachers to one (exam, subject) pair (default: DEFAULT_TEACHER_SCOPE when both are omitted).
+ * Throws on anything that would not verify.
+ */
 export function signSession(
   userId: string,
-  opts: { now?: number; ttlSeconds?: number } = {}
+  opts: { exam?: ExamId; subject?: SubjectId; now?: number; ttlSeconds?: number } = {}
 ): string {
   const normalized = userId.trim().toLowerCase();
   const role = roleFor(normalized);
   if (!role) throw new Error("[auth] refusing to sign session for non-allowlisted user");
+  let exam = opts.exam;
+  let subject = opts.subject;
+  if (role === "student") {
+    if (subject !== undefined) throw new Error("[auth] a student session never carries a subject");
+    exam ??= studentExamOf(normalized);
+  } else if (exam === undefined && subject === undefined) {
+    ({ exam, subject } = DEFAULT_TEACHER_SCOPE);
+  }
   const iat = opts.now ?? nowSeconds();
   const claims: SessionClaims = {
     v: 1,
     uid: normalized,
     role,
+    ...(exam !== undefined ? { exam } : {}),
+    ...(subject !== undefined ? { subject } : {}),
     iat,
     exp: iat + (opts.ttlSeconds ?? SESSION_TTL_SECONDS),
   };
+  if (!isClaims(claims) || !scopeAllowed(claims)) throw new Error("[auth] refusing to sign an invalid exam/subject scope");
   const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
   const signed = `v1.${payload}`;
   return `${signed}.${hmac(signed).toString("base64url")}`;
@@ -127,7 +172,18 @@ export function verifySession(
   if (claims.exp <= now) return null;
   if (claims.iat > now + CLOCK_SKEW_SECONDS) return null;
   if (roleFor(claims.uid) !== claims.role) return null;
+  if (!scopeAllowed(claims)) return null;
   return claims;
+}
+
+/** Scope invariants that depend on who the user is (run after the signature checks). */
+function scopeAllowed(c: SessionClaims): boolean {
+  if (c.role === "student") {
+    // never a subject; an exam, when present, must be the student's own
+    return c.subject === undefined && (c.exam === undefined || c.exam === studentExamOf(c.uid));
+  }
+  // teachers are always locked to exactly one valid (exam, subject) pair
+  return c.exam !== undefined && c.subject !== undefined && examHasSubject(c.exam, c.subject);
 }
 
 function isClaims(x: unknown): x is SessionClaims {
@@ -138,7 +194,10 @@ function isClaims(x: unknown): x is SessionClaims {
     typeof c.uid === "string" &&
     (c.role === "student" || c.role === "teacher") &&
     Number.isInteger(c.iat) &&
-    Number.isInteger(c.exp)
+    Number.isInteger(c.exp) &&
+    (c.exam === undefined || isExamId(c.exam)) &&
+    (c.subject === undefined || (isSubjectId(c.subject) && isExamId(c.exam) && examHasSubject(c.exam, c.subject))) &&
+    !(c.role === "student" && c.subject !== undefined)
   );
 }
 
@@ -206,6 +265,52 @@ function requireRole(role: Role) {
 export const requireStudent = requireRole("student");
 export const requireTeacher = requireRole("teacher");
 
+type LoginScope = { exam?: ExamId; subject?: SubjectId } | { status: 400 | 403; error: string; message: string };
+
+function studentLoginScope(userId: string, exam: unknown, given: (v: unknown) => boolean): LoginScope {
+  const own = studentExamOf(userId)!;
+  if (!given(exam)) return { exam: own }; // legacy clients: the student's own exam
+  if (!isExamId(exam)) return { status: 400, error: "invalid_exam", message: "Unknown exam." };
+  if (exam !== own) {
+    return {
+      status: 403,
+      error: "forbidden_exam_scope",
+      message: `${DISPLAY_NAMES[userId] ?? userId} is enrolled in ${EXAM_META[own].shortEn}, not ${EXAM_META[exam].shortEn}.`,
+    };
+  }
+  return { exam }; // a student cookie never carries a subject
+}
+
+function teacherLoginScope(exam: unknown, subject: unknown, given: (v: unknown) => boolean): LoginScope {
+  if (!given(exam) && !given(subject)) return { ...DEFAULT_TEACHER_SCOPE }; // legacy clients
+  if (!given(exam)) return { status: 400, error: "exam_required", message: "Choose an exam first." };
+  if (!given(subject)) return { status: 400, error: "subject_required", message: "Choose exactly one subject." };
+  if (!isExamId(exam)) return { status: 400, error: "invalid_exam", message: "Unknown exam." };
+  if (!isSubjectId(subject) || !examHasSubject(exam, subject)) {
+    return {
+      status: 400,
+      error: "invalid_exam_subject",
+      message: `${EXAM_META[exam].shortEn} has no subject "${String(subject)}".`,
+    };
+  }
+  return { exam, subject };
+}
+
+function meBody({ uid, role, exam, subject, exp }: SessionClaims) {
+  const effectiveExam = exam ?? (role === "student" ? studentExamOf(uid) : undefined);
+  return {
+    authenticated: true,
+    userId: uid,
+    role,
+    displayName: DISPLAY_NAMES[uid] ?? uid,
+    exam: effectiveExam ?? null,
+    subject: subject ?? null,
+    examLabel: effectiveExam ? EXAM_META[effectiveExam].shortEn : null,
+    subjectLabel: subject ? SUBJECT_META[subject].nameEn : null,
+    expiresAt: new Date(exp * 1000).toISOString(),
+  };
+}
+
 export function authRouter(): Router {
   const r = Router();
   r.use((_req, res, next) => {
@@ -214,33 +319,27 @@ export function authRouter(): Router {
   });
 
   r.post("/login", (req, res) => {
-    const raw = (req.body as { userId?: unknown } | undefined)?.userId;
-    const userId = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    const body = (req.body ?? {}) as { userId?: unknown; exam?: unknown; subject?: unknown };
+    const userId = typeof body.userId === "string" ? body.userId.trim().toLowerCase() : "";
     const role = /^[a-z0-9_]{1,32}$/.test(userId) ? roleFor(userId) : null;
     if (!role) {
       res.status(401).json({ error: "unknown_user" });
       return;
     }
-    res.setHeader("Set-Cookie", sessionCookie(signSession(userId)));
-    res.json({
-      authenticated: true,
-      userId,
-      role,
-      displayName: DISPLAY_NAMES[userId] ?? userId,
-    });
+    const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+    const scope = role === "student" ? studentLoginScope(userId, body.exam, given) : teacherLoginScope(body.exam, body.subject, given);
+    if ("error" in scope) {
+      res.status(scope.status).json({ error: scope.error, message: scope.message });
+      return;
+    }
+    const token = signSession(userId, scope);
+    res.setHeader("Set-Cookie", sessionCookie(token));
+    res.json(meBody(verifySession(token)!));
   });
 
   r.post("/logout", (_req, res) => {
     res.setHeader("Set-Cookie", clearedSessionCookie());
     res.json({ ok: true });
-  });
-
-  const meBody = ({ uid, role, exp }: SessionClaims) => ({
-    authenticated: true,
-    userId: uid,
-    role,
-    displayName: DISPLAY_NAMES[uid] ?? uid,
-    expiresAt: new Date(exp * 1000).toISOString(),
   });
 
   r.get("/me", requireAuth, (req, res) => {

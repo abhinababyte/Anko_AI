@@ -1,5 +1,7 @@
 /**
- * Part 3 tests: teacher batch radar, reopen override, RBAC, batch-file idempotency, seed.
+ * Teacher tests: batch radar (whole batch and single exam-subject-chapter scope), reopen
+ * override, RBAC, the single-subject cookie lock over real HTTP, syllabus PDFs,
+ * batch-file idempotency, seed.
  * Run with: bun run tests/teacher.test.ts
  * Offline and deterministic: Geniffy and LLM keys are disabled; a fake MemoryPort
  * stands in where a configured Geniffy is needed.
@@ -99,15 +101,21 @@ class FakeMemory implements MemoryPort {
   }
 }
 
-console.log("Shikkhok Part 3 tests");
+console.log("অঙ্ক AI teacher tests");
 
 // ---------------------------------------------------------------------------
-await test("1. cohort overview: 12+ students grouped by misconception, ranked by active count; EN & বাংলা plan + worksheet", async () => {
+await test("1. cohort overview: 15 students / 25 traps batch-wide, and a scoped (exam, subject, chapter) radar + plan + worksheet", async () => {
   // cohort + auth allowlist
   const ids = Object.keys(data.STUDENT_PROFILES);
-  assert.ok(ids.length >= 12 && ids.length <= 15, `cohort size ${ids.length}`);
+  assert.equal(ids.length, 15, "cohort size");
+  const byExam = (e: string) => ids.filter((id) => data.STUDENT_PROFILES[id]!.examId === e).length;
+  assert.deepEqual([byExam("madhyamik"), byExam("hs"), byExam("wbjee"), byExam("neet")], [5, 4, 3, 3]);
   for (const id of ["arjun", "priya", "rohan", "ananya", ...ids]) assert.equal(auth.roleFor(id), "student", id);
-  assert.equal(auth.roleFor("teacher"), "teacher");
+  assert.deepEqual([...auth.TEACHER_IDS].sort(), ["anirban", "mousumi", "subhajit", "teacher"]);
+  for (const id of auth.TEACHER_IDS) {
+    assert.equal(auth.roleFor(id), "teacher");
+    assert.equal(auth.DISPLAY_NAMES[id], data.TEACHER_PROFILES[id]!.name);
+  }
   assert.equal(auth.roleFor("mallory"), null);
   for (const id of ids) assert.equal(auth.DISPLAY_NAMES[id], data.STUDENT_PROFILES[id]!.name);
 
@@ -128,11 +136,36 @@ await test("1. cohort overview: 12+ students grouped by misconception, ranked by
   // overview from a store with no local file -> synthetic baseline
   const store = new CohortStore({ file: stateFile() });
   await store.load();
-  const en = await tutor.getTeacherBatchOverview("en", store);
-  assert.equal(en.studentCount, ids.length);
-  assert.equal(en.metrics.totalStudents, ids.length);
+  // ---- unscoped: the whole multi-exam batch ----
+  const all = await tutor.getTeacherBatchOverview("en", store);
+  assert.equal(all.studentCount, 15);
+  assert.equal(all.metrics.totalStudents, 15);
+  assert.equal(new Set(all.rankedMisconceptions.map((r) => r.misconception.id)).size, 25, "all 25 traps present batch-wide");
+  const allActive = Object.values(cohort).reduce(
+    (k, s) => k + Object.values(s.misconceptions).filter((m) => m.status === "active").length,
+    0
+  );
+  assert.equal(all.rankedMisconceptions.reduce((k, r) => k + r.activeStudents.length, 0), allActive);
+  assert.equal(all.metrics.activePods, all.rankedMisconceptions.filter((r) => r.activeStudents.length > 0).length);
+  assert.equal(all.metrics.masteredCount, mastered.length);
+  assert.equal(all.syllabus.groundedIn, "local_syllabus_file");
+  assert.deepEqual(all.scope, { examId: null, subjectId: null, chapterId: "all" });
+  assert.deepEqual(all.chapters, []);
+  for (let i = 1; i < all.rankedMisconceptions.length; i++) {
+    assert.ok(
+      all.rankedMisconceptions[i - 1]!.activeStudents.length >= all.rankedMisconceptions[i]!.activeStudents.length,
+      "ranked by active student count"
+    );
+  }
+
+  // ---- scoped to Madhyamik · Mathematics (what a teacher cookie locks) ----
+  const scope = { examId: "madhyamik", subjectId: "mathematics" } as const;
+  const en = await tutor.getTeacherBatchOverview("en", store, scope);
+  const madhyamikIds = ids.filter((id) => data.STUDENT_PROFILES[id]!.examId === "madhyamik");
+  assert.equal(en.studentCount, madhyamikIds.length);
   const ranked = en.rankedMisconceptions;
-  assert.equal(new Set(ranked.map((r) => r.misconception.id)).size, 5, "all 5 traps present");
+  assert.ok(ranked.every((r) => r.misconception.examId === "madhyamik" && r.misconception.subjectId === "mathematics"), "only this subject's traps");
+  assert.equal(new Set(ranked.map((r) => r.misconception.id)).size, 5, "the 5 Madhyamik maths traps");
   for (let i = 1; i < ranked.length; i++) {
     assert.ok(ranked[i - 1]!.activeStudents.length >= ranked[i]!.activeStudents.length, "ranked by active student count");
   }
@@ -140,20 +173,55 @@ await test("1. cohort overview: 12+ students grouped by misconception, ranked by
   assert.equal(en.metrics.topTrap?.misconceptionId, "adding_denominators");
   assert.equal(en.metrics.activePods, 5);
   const totalActive = ranked.reduce((k, r) => k + r.activeStudents.length, 0);
-  const expectedActive = Object.values(cohort).reduce(
-    (k, s) => k + Object.values(s.misconceptions).filter((m) => m.status === "active").length,
+  const expectedActive = madhyamikIds.reduce(
+    (k, id) =>
+      k +
+      Object.values(cohort[id]!.misconceptions).filter(
+        (m) => m.status === "active" && data.MISCONCEPTIONS[m.misconceptionId]!.subjectId === "mathematics"
+      ).length,
     0
   );
   assert.equal(totalActive, expectedActive);
   assert.ok(ranked.every((r) => r.activeStudents.every((s) => s.lastReasoning && s.wrongCount >= 1)));
+  assert.ok(ranked.every((r) => r.activeStudents.every((s) => data.STUDENT_PROFILES[s.id]!.examId === "madhyamik")));
+  assert.deepEqual(en.scope, { examId: "madhyamik", subjectId: "mathematics", chapterId: "all" });
+  assert.deepEqual(en.chapters.map((c) => c.id), data.chaptersFor("madhyamik", "mathematics").map((c) => c.id));
+  assert.equal(en.subjectSyllabus?.pdfFilename, "madhyamik-mathematics.pdf");
 
-  // plan grounded in top misconceptions + syllabus text (local file when Geniffy is off)
-  assert.equal(en.syllabus.groundedIn, "local_syllabus_file");
+  // plan grounded in top misconceptions + the subject's official syllabus summary (Geniffy off)
+  assert.equal(en.syllabus.groundedIn, "subject_syllabus_summary");
   assert.ok(en.tomorrowPlan.length >= 3);
   assert.match(en.tomorrowPlan[0]!, /Adding denominators/);
   assert.match(en.tomorrowPlan.join("\n"), /Syllabus: "/);
 
-  const bn = await tutor.getTeacherBatchOverview("bn", store);
+  // ---- chapter filter: Ratio and Proportion holds only the fractions trap ----
+  const ch = await tutor.getTeacherBatchOverview("en", store, { ...scope, chapterId: "m_ratio" });
+  assert.deepEqual(ch.rankedMisconceptions.map((r) => r.misconception.id), ["adding_denominators"]);
+  assert.equal(ch.scope.chapterId, "m_ratio");
+  assert.ok(ch.remedialWorksheet.sections.every((s) => s.misconceptionId === "adding_denominators"));
+  const chWs = await tutor.getTeacherWorksheet("en", store, { ...scope, chapterId: "m_ratio" });
+  assert.deepEqual(chWs.sections.map((s) => s.misconceptionId), ["adding_denominators"]);
+  assert.match(chWs.title, /Madhyamik · Mathematics · Ratio and Proportion/);
+  // "all" = no chapter filter; a chapter of another subject is rejected
+  assert.equal((await tutor.getTeacherBatchOverview("en", store, { ...scope, chapterId: "all" })).rankedMisconceptions.length, 5);
+  await assert.rejects(
+    tutor.getTeacherBatchOverview("en", store, { ...scope, chapterId: "ps_gas" }),
+    (e: unknown) => e instanceof tutor.ScopeError && e.status === 400
+  );
+
+  // ---- other scopes stay inside their own exam and subject ----
+  for (const { examId, subjectId } of data.examSubjectPairs()) {
+    const ov = await tutor.getTeacherBatchOverview("en", store, { examId, subjectId });
+    assert.equal(ov.studentCount, ids.filter((id) => data.STUDENT_PROFILES[id]!.examId === examId).length, `${examId}/${subjectId} cohort`);
+    assert.ok(ov.rankedMisconceptions.every((r) => r.misconception.examId === examId && r.misconception.subjectId === subjectId));
+    assert.ok(ov.remedialWorksheet.sections.every((s) => data.MISCONCEPTIONS[s.misconceptionId]!.subjectId === subjectId));
+    assert.ok(ov.tomorrowPlan.length >= 1);
+  }
+  const wbjeePhys = await tutor.getTeacherBatchOverview("en", store, { examId: "wbjee", subjectId: "physics" });
+  assert.deepEqual(wbjeePhys.rankedMisconceptions.map((r) => r.misconception.id), ["rms_vs_peak"]);
+  assert.match(wbjeePhys.tomorrowPlan[0]!, /RMS/);
+
+  const bn = await tutor.getTeacherBatchOverview("bn", store, scope);
   assert.match(bn.tomorrowPlan[0]!, /[ঀ-৿]/, "Bengali plan");
   assert.match(bn.tomorrowPlan[0]!, /অসম হরের ভগ্নাংশে/);
 
@@ -244,9 +312,25 @@ await test("2. teacher override: mastered -> active (streak 0) + teacher_observa
   await assert.rejects(tutor.reopenStudentMisconception({ studentId: "nobody", misconceptionId: "sign_distribution" }, store), /Unknown student/);
   const offline = new CohortStore({ file: stateFile() });
   await offline.load();
-  const off = await tutor.reopenStudentMisconception({ studentId: "payel", misconceptionId: "bracket_expansion_power" }, offline);
+  const off = await tutor.reopenStudentMisconception({ studentId: "nandini", misconceptionId: "enzyme_inhibition_type" }, offline);
   assert.equal(off.observation.memoryStatus, "local_only");
-  assert.equal(offline.getStudent("payel")!.misconceptions.bracket_expansion_power!.status, "active");
+  assert.equal(offline.getStudent("nandini")!.misconceptions.enzyme_inhibition_type!.status, "active");
+
+  // with a teacher scope: other exam's student 403, other subject's trap 403, own subject 200
+  const scopeErr = (code: string) => (e: unknown) => e instanceof tutor.ScopeError && e.status === 403 && e.code === code;
+  const neetBio = { examId: "neet", subjectId: "biology" } as const;
+  await assert.rejects(
+    tutor.reopenStudentMisconception({ studentId: "rohan", misconceptionId: "bracket_expansion_power" }, offline, neetBio),
+    scopeErr("forbidden_exam_scope")
+  );
+  await assert.rejects(
+    tutor.reopenStudentMisconception({ studentId: "payel", misconceptionId: "mole_mass_confusion" }, offline, neetBio),
+    scopeErr("forbidden_subject_scope")
+  );
+  assert.throws(() => tutor.getTeacherStudentDrilldown("arjun", offline, neetBio), scopeErr("forbidden_exam_scope"));
+  const drill = tutor.getTeacherStudentDrilldown("payel", offline, neetBio);
+  assert.ok(drill.active.every((r) => r.subjectId === "biology") && drill.active.length >= 1);
+  assert.ok(drill.timeline.every((a) => a.subjectId === "biology"), "timeline only shows Biology attempts");
   await Promise.all([store.stop(), store2.stop(), offline.stop()]);
 });
 
@@ -277,6 +361,7 @@ await test("3. RBAC over real HTTP: students get 403 on every teacher route, tea
       ["GET", "/api/teacher/student/arjun"],
       ["GET", "/api/teacher/worksheet"],
       ["POST", "/api/teacher/syllabus/default", {}],
+      ["POST", "/api/teacher/syllabus/subject", {}],
     ];
     const call = (method: string, path: string, cookie: string, body?: unknown) =>
       fetch(`${base}${path}`, {
@@ -388,6 +473,226 @@ await test("5. seed without GENIFFY_API_KEY: local cache only, idempotent, keeps
   await store.stop();
 });
 
+// ---------------------------------------------------------------------------
+await test("6. single-subject teacher lock over HTTP: login validation, scoped radar, syllabus PDFs, 403 across exams / subjects", async () => {
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  const server = createApp(store).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const login = async (body: Record<string, unknown>) => {
+      const r = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, any>, cookie: (r.headers.get("set-cookie") ?? "").split(";")[0]! };
+    };
+    // invalid teacher scopes are refused with 400 and no cookie
+    for (const [body, error] of [
+      [{ userId: "anirban", exam: "hs", subject: "history" }, "invalid_exam_subject"],
+      [{ userId: "anirban", exam: "wbjee", subject: "biology" }, "invalid_exam_subject"],
+      [{ userId: "anirban", exam: "neet", subject: "mathematics" }, "invalid_exam_subject"],
+      [{ userId: "anirban", exam: "wbjee" }, "subject_required"],
+      [{ userId: "anirban", subject: "physics" }, "exam_required"],
+      [{ userId: "anirban", exam: "cbse", subject: "physics" }, "invalid_exam"],
+      [{ userId: "anirban", exam: "wbjee", subject: "astrology" }, "invalid_exam_subject"],
+    ] as const) {
+      const r = await login(body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(r.body.error, error, JSON.stringify(body));
+      assert.equal(r.cookie, "", "no cookie on a refused login");
+    }
+    assert.equal((await login({ userId: "mallory", exam: "wbjee", subject: "physics" })).status, 401);
+
+    // Anirban Sir locked to WBJEE · Physics
+    const t = await login({ userId: "anirban", exam: "wbjee", subject: "physics" });
+    assert.equal(t.status, 200);
+    assert.deepEqual([t.body.role, t.body.exam, t.body.subject, t.body.displayName], ["teacher", "wbjee", "physics", "Anirban Sir"]);
+    const get = (path: string, cookie = t.cookie) => fetch(`${base}${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown, cookie = t.cookie) =>
+      fetch(`${base}${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const me = (await (await get("/api/auth/me")).json()) as any;
+    assert.deepEqual([me.exam, me.subject], ["wbjee", "physics"]);
+    const sess = (await (await get("/api/auth/session")).json()) as any;
+    assert.deepEqual([sess.exam, sess.subject], ["wbjee", "physics"]);
+
+    const batchRes = await get("/api/teacher/batch");
+    assert.equal(batchRes.status, 200);
+    const batch = (await batchRes.json()) as any;
+    assert.deepEqual(batch.scope, { examId: "wbjee", subjectId: "physics", chapterId: "all" });
+    assert.equal(batch.studentCount, 3);
+    assert.ok(batch.rankedMisconceptions.every((r: any) => r.misconception.examId === "wbjee" && r.misconception.subjectId === "physics"));
+    assert.deepEqual(batch.chapters.map((c: any) => c.id), data.chaptersFor("wbjee", "physics").map((c) => c.id));
+    // query params can never widen the cookie's scope
+    const widened = (await (await get("/api/teacher/batch?exam=madhyamik&subject=mathematics&examId=neet")).json()) as any;
+    assert.deepEqual([widened.scope.examId, widened.scope.subjectId], ["wbjee", "physics"]);
+    const chapter = (await (await get("/api/teacher/batch?chapter=wp_emi_ac")).json()) as any;
+    assert.equal(chapter.scope.chapterId, "wp_emi_ac");
+    assert.deepEqual(chapter.rankedMisconceptions.map((r: any) => r.misconception.id), ["rms_vs_peak"]);
+    assert.equal((await get("/api/teacher/batch?chapter=m_ratio")).status, 400, "chapter of another subject");
+
+    const wsRes = await get("/api/teacher/worksheet");
+    assert.equal(wsRes.status, 200);
+    const ws = (await wsRes.json()) as any;
+    assert.deepEqual([ws.scope.examId, ws.scope.subjectId], ["wbjee", "physics"]);
+    assert.ok(ws.chapters.length > 0);
+    assert.ok(ws.sections.every((s: any) => s.misconceptionId === "rms_vs_peak"));
+    const md = await get("/api/teacher/worksheet?format=md");
+    assert.match(md.headers.get("content-disposition") ?? "", /remedial-worksheet-wbjee-physics-en-/);
+
+    // syllabus PDF: own subject inline / download; another subject or exam -> 403
+    const pdf = await get("/api/syllabus/pdf?exam=wbjee&subject=physics");
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+    assert.match(pdf.headers.get("content-disposition") ?? "", /^inline; filename="wbjee-physics\.pdf"/);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+    const dl = await get("/api/syllabus/pdf?download=1");
+    assert.equal(dl.status, 200, "defaults to the cookie's (exam, subject)");
+    assert.match(dl.headers.get("content-disposition") ?? "", /^attachment; filename="wbjee-physics\.pdf"/);
+    for (const q of ["exam=wbjee&subject=chemistry", "exam=neet&subject=physics", "subject=mathematics", "exam=madhyamik"]) {
+      const r = await get(`/api/syllabus/pdf?${q}`);
+      assert.equal(r.status, 403, q);
+      assert.equal(((await r.json()) as any).error, "forbidden_subject_scope");
+    }
+
+    // drill-down + reopen: wrong exam / wrong subject -> 403, own subject -> 200
+    const drillOther = await get("/api/teacher/student/arjun");
+    assert.equal(drillOther.status, 403);
+    assert.equal(((await drillOther.json()) as any).error, "forbidden_exam_scope");
+    const drillOwn = (await (await get("/api/teacher/student/tanisha")).json()) as any;
+    assert.ok(drillOwn.active.length >= 1 && drillOwn.active.every((r: any) => r.subjectId === "physics"));
+    assert.ok(drillOwn.timeline.every((a: any) => a.subjectId === "physics"));
+    const reopenOtherSubject = await post("/api/teacher/reopen", { studentId: "tanisha", misconceptionId: "relation_count" });
+    assert.equal(reopenOtherSubject.status, 403);
+    assert.equal(((await reopenOtherSubject.json()) as any).error, "forbidden_subject_scope");
+    const reopenOtherExam = await post("/api/teacher/reopen", { studentId: "arjun", misconceptionId: "adding_denominators" });
+    assert.equal(reopenOtherExam.status, 403);
+    assert.equal(((await reopenOtherExam.json()) as any).error, "forbidden_exam_scope");
+    assert.equal(store.getStudent("tanisha"), null, "a refused reopen writes nothing");
+    const reopenOwn = await post("/api/teacher/reopen", { studentId: "arnab", misconceptionId: "rms_vs_peak", note: "board work" });
+    assert.equal(reopenOwn.status, 200);
+
+    // the subject syllabus summary goes to the batch space with a scoped, content-addressed externalId
+    const sync = await post("/api/teacher/syllabus/subject", {});
+    assert.equal(sync.status, 200);
+    const synced = (await sync.json()) as any;
+    assert.deepEqual([synced.examId, synced.subjectId, synced.geniffyConfigured], ["wbjee", "physics", false]);
+    assert.match(synced.externalId, /^batchfile:syllabus:wbjee:physics:[0-9a-f]{32}$/);
+    const again = (await (await post("/api/teacher/syllabus/subject", {})).json()) as any;
+    assert.equal(again.externalId, synced.externalId, "stable externalId -> idempotent upload");
+
+    // a legacy teacher login (no scope) is locked to Madhyamik · Mathematics
+    const legacy = await login({ userId: "teacher" });
+    assert.deepEqual([legacy.body.exam, legacy.body.subject], ["madhyamik", "mathematics"]);
+    assert.equal((await get("/api/syllabus/pdf", legacy.cookie)).status, 200);
+    assert.equal((await get("/api/teacher/student/arjun", legacy.cookie)).status, 200);
+
+    // students: any subject of their own exam; another exam -> 403; a subject outside it -> 400
+    const subham = await login({ userId: "subham", exam: "neet" });
+    const bio = await get("/api/syllabus/pdf?exam=neet&subject=biology", subham.cookie);
+    assert.equal(bio.status, 200);
+    assert.equal(Buffer.from(await bio.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+    assert.equal((await get("/api/syllabus/pdf?subject=physics&download=true", subham.cookie)).status, 200);
+    const cross = await get("/api/syllabus/pdf?exam=madhyamik&subject=mathematics", subham.cookie);
+    assert.equal(cross.status, 403);
+    assert.equal(((await cross.json()) as any).error, "forbidden_exam_scope");
+    assert.equal((await get("/api/syllabus/pdf?exam=neet&subject=history", subham.cookie)).status, 400);
+    assert.equal((await get("/api/syllabus/pdf?exam=neet", subham.cookie)).status, 400, "subject required");
+    assert.equal((await get("/api/syllabus/pdf?exam=neet&subject=biology", "")).status, 401);
+    assert.equal((await get("/api/teacher/batch", subham.cookie)).status, 403, "students never reach teacher routes");
+  } finally {
+    server.close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+await test("7. POST /api/teacher/ask: read-only class-prep copilot, locked to the cookie's (exam, subject) + chapter", async () => {
+  const fake = new FakeMemory(); // a configured-looking memory port: any write would show up in fake.calls
+  const file = stateFile();
+  const store = new CohortStore({ file, memory: fake, reconcileIntervalMs: 60_000 });
+  await store.load();
+  const statsBefore = JSON.stringify(store.stats());
+  const server = createApp(store).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const login = async (body: Record<string, unknown>) =>
+      ((await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      })).headers.get("set-cookie") ?? "").split(";")[0]!;
+    const teacher = await login({ userId: "anirban", exam: "wbjee", subject: "physics" });
+    const student = await login({ userId: "tanisha" });
+    const ask = async (cookie: string, body: Record<string, unknown>) => {
+      const r = await fetch(`${base}/api/teacher/ask`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, any> };
+    };
+
+    assert.equal((await ask(student, { question: "Which mistake is hurting most?" })).status, 403, "students cannot use the teacher copilot");
+    assert.equal((await ask("", { question: "hi" })).status, 401);
+    const empty = await ask(teacher, { question: "   " });
+    assert.equal(empty.status, 400);
+    assert.equal(empty.body.error, "question_required");
+
+    // everything outside WBJEE · Physics must never appear: other traps, other exams' students
+    const foreign = Object.values(data.MISCONCEPTIONS).filter((m) => !(m.examId === "wbjee" && m.subjectId === "physics"));
+    const otherStudents = Object.values(data.STUDENT_PROFILES).filter((p) => p.examId !== "wbjee").map((p) => p.name.split(" ")[0]!);
+    const noLeak = (text: string, label: string) => {
+      for (const m of foreign) {
+        assert.ok(!text.includes(m.titleEn) && !text.includes(m.titleBn), `${label}: leaked ${m.id}`);
+      }
+      for (const name of otherStudents) assert.ok(!new RegExp(`\\b${name}\\b`).test(text), `${label}: leaked student ${name}`);
+    };
+
+    const prompts = [
+      ["en", "Which mistake is hurting most students, and how should I open tomorrow's class?", /RMS|peak/i],
+      ["en", "Give a 2-minute blackboard trap vs. correct example for our top mistake.", /Trap: .*\n?.*Correct: /s],
+      ["en", "Who is still stuck, who already mastered it, and what exit check should I ask?", /still stuck: .*(Arnab|Tanisha)/],
+      ["en", "Explain the main trap in simple বাংলা so I can dictate a short note in class.", /[ঀ-৿]/],
+      ["bn", "কোন ভুলটা সবচেয়ে বেশি ছাত্রছাত্রীর ক্ষতি করছে? আগামীকাল ক্লাস কীভাবে শুরু করব?", /[ঀ-৿]/],
+      ["en", "What should I know about alternating current in this batch?", /RMS|peak/i],
+    ] as const;
+    for (const [language, question, expect] of prompts) {
+      const r = await ask(teacher, { question, language, examId: "madhyamik", subjectId: "mathematics" });
+      assert.equal(r.status, 200, question);
+      assert.equal(r.body.saved, false);
+      assert.equal(r.body.source, "local");
+      assert.deepEqual([r.body.scope.examId, r.body.scope.subjectId], ["wbjee", "physics"], "body exam/subject never override the cookie");
+      assert.match(r.body.answer, expect, `${language}: ${question} -> ${r.body.answer}`);
+      noLeak(r.body.answer, question);
+      noLeak(r.body.systemPrompt, `prompt for ${question}`);
+      assert.match(r.body.systemPrompt, /<memory scope="teacher_batch">/);
+      assert.match(r.body.systemPrompt, /WBJEE · Physics/);
+    }
+
+    // chapter filter: a valid chapter of the locked subject narrows the scope; another subject's chapter is a 400
+    const ch = await ask(teacher, { question: "Which mistake is hurting most students?", chapterId: "wp_emi_ac" });
+    assert.equal(ch.status, 200);
+    assert.equal(ch.body.scope.chapterId, "wp_emi_ac");
+    // a chapter of the locked subject with no tracked trap answers honestly instead of borrowing another chapter's data
+    const quiet = await ask(teacher, { question: "Which mistake is hurting most students?", chapterId: "wp_mechanics" });
+    assert.equal(quiet.status, 200);
+    assert.equal(quiet.body.scope.chapterId, "wp_mechanics");
+    assert.match(quiet.body.answer, /No active mistakes are recorded for WBJEE · Physics · Kinematics/);
+    assert.equal((await ask(teacher, { question: "hi", chapterId: "m_ratio" })).status, 400, "chapter of another exam/subject");
+    assert.equal((await ask(teacher, { question: "hi", chapterId: "wc_solid_state" })).status, 400, "chapter of another subject");
+
+    // read-only: no Geniffy write, no store change
+    assert.equal(fake.calls.length, 0, "no remember()/addFile() calls");
+    assert.equal(JSON.stringify(store.stats()), statsBefore, "store stats unchanged");
+    for (const id of Object.keys(data.STUDENT_PROFILES)) assert.equal(store.getStudent(id), null, `${id} not materialised`);
+  } finally {
+    server.close();
+    await store.stop();
+  }
+});
+
 rmSync(tmpRoot, { recursive: true, force: true });
-console.log(failed ? `\n${failed} test(s) failed` : "\nAll Part 3 tests passed");
+console.log(failed ? `\n${failed} test(s) failed` : "\nAll teacher tests passed");
 process.exit(failed ? 1 : 0);

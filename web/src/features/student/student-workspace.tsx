@@ -1,14 +1,17 @@
-import { RefreshCw } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AskChatbotWidget } from "@/components/ask-chatbot";
+import { SyllabusPdfButtons } from "@/components/syllabus-pdf-dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
+import { chapterTitle, examName, subjectName, subjectsOf } from "@/lib/curriculum";
 import { addDays, errorMessage } from "@/lib/helpers";
-import type { AttemptResult, ForgetResponse, PromptPreview, TutorSession } from "@/lib/types";
+import type { AttemptResult, ExamId, ForgetResponse, PromptPreview, SubjectId, TutorSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DEMO_START_DATE, initialSessionDate, useApp } from "@/state/app-state";
-import { AskCard } from "./ask-card";
+
 import { DemoRibbon, type StepStates } from "./demo-ribbon";
 import { MemoryVaultSheet } from "./memory-vault-sheet";
 import { PromptInspector } from "./prompt-inspector";
@@ -23,8 +26,13 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
   const {
     t,
     lang,
+    user,
     topic,
     setTopic,
+    subjectId,
+    setSubjectId,
+    chapterId,
+    setChapterId,
     sessionDate,
     setSessionDate,
     memoryEnabled,
@@ -52,19 +60,37 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
   const requestId = useRef(0);
   const chipLangRef = useRef(chipLang);
   chipLangRef.current = chipLang;
+  // subject / chapter are read through refs: changing them calls refreshSession() explicitly, and
+  // pinning the server's default subject after the first load must not trigger a second fetch.
+  const subjectRef = useRef(subjectId);
+  subjectRef.current = subjectId;
+  const chapterRef = useRef(chapterId);
+  chapterRef.current = chapterId;
+
+  const examId: ExamId | null = user?.exam ?? session?.scope?.examId ?? null;
+  const activeSubject: SubjectId | null = subjectId ?? session?.scope?.subjectId ?? null;
+  const subjects = subjectsOf(bootstrap, examId);
 
   const openSession = useCallback(async () => {
     const id = ++requestId.current;
     setLoading(true);
     setLoadError(null);
     try {
+      const chapter = chapterRef.current || "auto";
       const data = await postJson<TutorSession>("/api/tutor/open", {
-        topic,
+        ...(subjectRef.current ? { subjectId: subjectRef.current } : {}),
+        chapterId: chapter,
+        // the legacy topic hint only applies while the chapter is on Auto (Arjun's "Fractions" demo)
+        topic: chapter === "auto" ? topic : "auto",
         sessionDate,
         language: lang,
         memoryEnabled,
       });
       if (id !== requestId.current) return;
+      if (!subjectRef.current && data.scope?.subjectId) {
+        subjectRef.current = data.scope.subjectId;
+        setSubjectId(data.scope.subjectId); // pin the server's default subject (first with an active trap)
+      }
       setSession(data);
       setPreview(data.memoryPromptPreview);
       setLedgerKey((k) => k + 1);
@@ -84,7 +110,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [topic, sessionDate, lang, memoryEnabled]);
+  }, [topic, sessionDate, lang, memoryEnabled, setSubjectId]);
 
   useEffect(() => {
     void openSession();
@@ -114,7 +140,10 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
   const fillWrong = useCallback(() => {
     setFeedback(null);
     if (studentId === "arjun") {
+      // the scripted demo always runs on Mathematics · Fractions, whatever subject is open
       pendingFill.current = "wrong";
+      setSubjectId("mathematics");
+      setChapterId("auto");
       setTopic("Fractions");
       setSessionDate(DEMO_START_DATE);
       refreshSession();
@@ -125,22 +154,48 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     const chips = q.reasoningChips[chipLang ?? lang] ?? q.reasoningChips.en;
     setAnswer(q.commonTrapAnswers[0] ?? "");
     setReasoning(chips[0] ?? "");
-  }, [studentId, session?.question, chipLang, lang, setTopic, setSessionDate, refreshSession]);
+  }, [studentId, session?.question, chipLang, lang, setTopic, setSessionDate, refreshSession, setSubjectId, setChapterId]);
 
   const advance = useCallback(() => {
     setFeedback(null);
     setTopic("auto");
+    setChapterId("auto");
     setSessionDate(addDays(sessionDate, 3));
-  }, [setTopic, setSessionDate, sessionDate]);
+  }, [setTopic, setChapterId, setSessionDate, sessionDate]);
 
   // Step 3 re-runs the briefing for the auto-targeted question; it only moves the date if
   // step 2 (Return) hasn't happened yet, so "3 days ago" stays true.
   const recall = useCallback(() => {
     setFeedback(null);
     setTopic("auto");
+    setChapterId("auto");
     if (sessionDate <= DEMO_START_DATE) setSessionDate(addDays(sessionDate, 3));
     else refreshSession();
-  }, [setTopic, setSessionDate, sessionDate, refreshSession]);
+  }, [setTopic, setChapterId, setSessionDate, sessionDate, refreshSession]);
+
+  /** Subject Sidebar / Switcher: new subject, chapter back to Auto, stale work cleared. */
+  const chooseSubject = useCallback(
+    (next: SubjectId) => {
+      setFeedback(null);
+      setAnswer("");
+      setReasoning("");
+      setTopic("auto");
+      setChapterId("auto");
+      setSubjectId(next);
+      refreshSession();
+    },
+    [setTopic, setChapterId, setSubjectId, refreshSession]
+  );
+
+  const chooseChapter = useCallback(
+    (next: string) => {
+      setFeedback(null);
+      setTopic("auto");
+      setChapterId(next);
+      refreshSession();
+    },
+    [setTopic, setChapterId, refreshSession]
+  );
 
   const fillRight = useCallback(() => {
     const q = session?.question;
@@ -154,11 +209,12 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     setBusy(true);
     try {
       await postJson("/api/demo/reset");
-      toast.success("Test cohort reset", { description: "14 synthetic students restored" });
+      toast.success("Test cohort reset", { description: "15 synthetic students restored" });
       setFeedback(null);
       setAnswer("");
       setReasoning("");
       setTopic("auto");
+      setChapterId("auto");
       setSessionDate(initialSessionDate(studentId));
       await app.reloadBootstrap();
       refreshSession();
@@ -167,7 +223,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     } finally {
       setBusy(false);
     }
-  }, [setTopic, setSessionDate, app, refreshSession, studentId]);
+  }, [setTopic, setChapterId, setSessionDate, app, refreshSession, studentId]);
 
   const { setStudentStepper } = app;
   const trapHint = session?.question.commonTrapAnswers[0];
@@ -263,7 +319,17 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     }
   };
 
-  const topics = bootstrap?.topics ?? [];
+  const chapters = session?.scope?.chapters ?? [];
+  const trapCounts = session?.student.subjectTrapCounts ?? {};
+  const subjectSwitcher = (
+    <SubjectSwitcher
+      subjects={subjects}
+      active={activeSubject}
+      counts={trapCounts}
+      onChoose={chooseSubject}
+      disabled={loading || submitting}
+    />
+  );
 
   return (
     <main id="main-content">
@@ -281,28 +347,54 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
         />
       </div>
 
-      {/* Asymmetric 70% Focal White Math Sheet / 30% Live Mistake Memory Rail */}
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,2.33fr)_minmax(290px,1fr)] xl:gap-8 2xl:grid-cols-[minmax(0,2.4fr)_minmax(380px,1fr)] 2xl:gap-10">
-        {/* Left 65%: Focal White Math Sheet */}
+      {/* Subject Sidebar (lg+) · Focal Practice Sheet · Live Mistake Memory Rail */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[176px_minmax(0,2.33fr)_minmax(280px,1fr)] xl:grid-cols-[200px_minmax(0,2.33fr)_minmax(300px,1fr)] xl:gap-7 2xl:grid-cols-[220px_minmax(0,2.4fr)_minmax(380px,1fr)] 2xl:gap-10">
+        {/* Subject Sidebar: strictly the subjects of the signed-in exam */}
+        <nav aria-label={t("subjectsTitle")} className="sticky top-20 hidden min-w-0 lg:block">
+          <div className="rounded-[14px] border border-border bg-white p-3 shadow-[var(--shadow-card)]">
+            <div className="flex items-baseline justify-between gap-2 px-1 pb-2">
+              <span className="marginalia">{t("subjectsTitle")}</span>
+              <span className="truncate text-[0.68rem] font-bold text-primary">{examName(bootstrap, examId, lang)}</span>
+            </div>
+            {subjectSwitcher}
+          </div>
+        </nav>
+
+        {/* Focal Practice Sheet */}
         <div className="min-w-0">
-          {/* Swiss Marginalia Header + Compact Controls */}
+          {/* Mobile / tablet: horizontal subject switcher right above the controls */}
+          <div className="-mx-1 mb-2 overflow-x-auto px-1 pb-1 lg:hidden">{subjectSwitcher}</div>
+
+          {/* Subject header: active subject + official syllabus PDF */}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-white/80 px-3 py-2">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="marginalia hidden sm:inline">01 / PRACTICE</span>
+              <h1 className="font-editorial truncate text-base font-semibold tracking-[-0.01em] text-foreground">
+                {subjectName(bootstrap, activeSubject, lang) || "…"}
+              </h1>
+              <span className="truncate text-xs font-semibold text-muted-foreground">{examName(bootstrap, examId, lang)}</span>
+            </div>
+            <SyllabusPdfButtons examId={examId} subjectId={activeSubject} compact />
+          </div>
+
+          {/* Compact Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <span className="marginalia hidden sm:inline">01 / PRACTICE</span>
-              <div className="flex min-w-[200px] items-center gap-1.5">
-                <span className="shrink-0 text-xs font-semibold text-ink-2">{t("topicLabel")}</span>
-                <Select value={topic} onValueChange={setTopic}>
+              <div className="flex min-w-[220px] flex-1 items-center gap-1.5">
+                <span className="shrink-0 text-xs font-semibold text-ink-2">{t("chapterLabel")}</span>
+                <Select value={chapterId} onValueChange={chooseChapter}>
                   <SelectTrigger
-                    className="h-8 w-full min-w-[165px] rounded-[7px] border-border bg-white text-xs data-[size=default]:h-8"
-                    aria-label={t("topicLabel")}
+                    className="h-8 w-full min-w-[180px] max-w-[340px] rounded-[7px] border-border bg-white text-xs data-[size=default]:h-8"
+                    aria-label={t("chapterLabel")}
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="auto">{t("topicAuto")}</SelectItem>
-                    {topics.map((tp) => (
-                      <SelectItem key={tp} value={tp}>
-                        {tp}
+                    <SelectItem value="auto">{t("chapterAuto")}</SelectItem>
+                    {chapters.map((c) => (
+                      <SelectItem key={c.id} value={c.id} lang={lang === "bn" ? "bn" : undefined}>
+                        {chapterTitle(c, lang)}
+                        {c.questionCount ? ` · ${c.questionCount}` : ""}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -326,6 +418,13 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
             </Button>
           </div>
 
+          {session?.chapterFallback && (
+            <p role="status" className="mt-1.5 flex items-start gap-2 rounded-[10px] border border-dashed border-line-2 bg-paper px-3 py-1.5 text-xs font-medium text-ink-2">
+              <Info className="mt-px size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              {t("chapterFallbackNote")}
+            </p>
+          )}
+
           <TutorCard
             session={session}
             loading={loading}
@@ -340,7 +439,6 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
             feedback={feedback}
           />
 
-          <AskCard />
           <PromptInspector preview={preview} />
         </div>
 
@@ -356,6 +454,8 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
         />
       </div>
 
+      <AskChatbotWidget mode="student" examId={examId} subjectId={activeSubject} chapterId={chapterId} />
+
       <MemoryVaultSheet
         open={memoryVaultOpen}
         onOpenChange={setMemoryVaultOpen}
@@ -364,6 +464,58 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
         forgetting={forgetting}
       />
     </main>
+  );
+}
+
+/** Subject list for the sidebar (vertical, lg+) and the mobile switcher (horizontal). */
+function SubjectSwitcher({
+  subjects,
+  active,
+  counts,
+  onChoose,
+  disabled,
+}: {
+  subjects: SubjectId[];
+  active: SubjectId | null;
+  counts: Partial<Record<SubjectId, { active: number; mastered: number }>>;
+  onChoose: (s: SubjectId) => void;
+  disabled: boolean;
+}) {
+  const { t, lang, bootstrap } = useApp();
+  return (
+    <ul className="flex gap-1.5 lg:flex-col lg:gap-1" data-testid="subject-switcher">
+      {subjects.map((sid) => {
+        const on = sid === active;
+        const n = counts[sid]?.active ?? 0;
+        return (
+          <li key={sid} className="shrink-0 lg:shrink">
+            <button
+              type="button"
+              aria-current={on ? "page" : undefined}
+              data-subject={sid}
+              disabled={disabled && !on}
+              onClick={() => !on && onChoose(sid)}
+              className={cn(
+                "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] border px-2.5 py-1.5 text-left text-xs font-semibold whitespace-nowrap transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60 lg:whitespace-normal",
+                on ? "border-primary bg-cobalt-tint text-cobalt-ink" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
+              )}
+            >
+              <span className="min-w-0 leading-tight lg:[overflow-wrap:anywhere]" lang={lang === "bn" ? "bn" : undefined}>
+                {subjectName(bootstrap, sid, lang)}
+              </span>
+              <span
+                className={cn(
+                  "tnum shrink-0 rounded-[5px] px-1.5 py-px font-mono text-[0.64rem] font-bold",
+                  n > 0 ? "bg-amber-tint text-terra" : "bg-emerald-tint text-emerald"
+                )}
+              >
+                {n > 0 ? `${n} ${t("subjectActive")}` : `${t("subjectClear")} ✓`}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

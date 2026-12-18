@@ -345,6 +345,11 @@ await test("3. LLM timeout / non-200 / rejection fall back to the bilingual engi
     assert.match(personal.answer, /don't know/);
     assert.equal(personal.usedMemory, false);
     assert.equal(tutor.topicFor("What is a short cut?"), undefined, "'hor' must not match inside 'short'");
+    // the same Banglish routing with an explicit (exam, subject) scope, and the scope-first search
+    const scopedAsk = await tutor.askTutor({ studentId: "arjun", examId: "madhyamik", subjectId: "mathematics", question: "vognangso te hor kibhabe jog korbo?" });
+    assert.match(scopedAsk.answer, /LCM/);
+    assert.equal(tutor.topicFor("What is a short cut?", { examId: "madhyamik", subjectId: "mathematics" }), undefined);
+    assert.equal(tutor.topicFor("trikonomiti te sin 30 koto?", { examId: "madhyamik", subjectId: "mathematics" })?.id, "trig_ratio_swap");
     await store.stop();
   } finally {
     globalThis.fetch = realFetch;
@@ -441,6 +446,9 @@ $$\text{LCM} = 2 \times 3 = 6$$
   for (const s of ["1/2", "1/3", "LCM = 2 × 3 = 6", "• So", "sin 30° + cos 60° = 1", "x²", "x¹⁰", "√(b²-4ac)", "a₁"]) assert.ok(out.includes(s), `missing "${s}" in ${out}`);
   assert.equal(tutor.cleanLlmText("লব যোগ করো। তারপর $\\frac{3}{6}$"), "লব যোগ করো। তারপর 3/6");
   assert.equal(tutor.cleanLlmText("First find the LCM. Then convert 1/2 to 3/6. Now $\\frac{1 \\times", true), "First find the LCM. Then convert 1/2 to 3/6.");
+  // brand name is always অঙ্ক AI, whatever romanised spelling the model emits
+  assert.equal(tutor.cleanLlmText("Hello! I am Anko AI, and AnkoAI helps you"), "Hello! I am অঙ্ক AI, and অঙ্ক AI helps you");
+  assert.equal(tutor.cleanLlmText("ANKO-AI says hi"), "অঙ্ক AI says hi");
 });
 
 rmSync(tmpRoot, { recursive: true, force: true });

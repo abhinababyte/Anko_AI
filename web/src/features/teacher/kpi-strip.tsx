@@ -14,7 +14,9 @@ export function KpiStrip({ overview, loading }: { overview: TeacherOverview | nu
     ? "–"
     : s.loaded
       ? `Synced (${s.sourceCount})`
-      : s.groundedIn === "local_syllabus_file"
+      : s.groundedIn === "subject_syllabus_summary"
+        ? "Subject Syllabus"
+        : s.groundedIn === "local_syllabus_file"
         ? "Local Syllabus"
         : "Not Loaded";
   const syllabusSub = !s
@@ -25,7 +27,9 @@ export function KpiStrip({ overview, loading }: { overview: TeacherOverview | nu
         ? "Active in class memory"
         : geniffy?.configured
           ? "Ready to sync below"
-          : "Grounded in local syllabus";
+          : s.groundedIn === "subject_syllabus_summary"
+            ? "Official chapter rules (offline)"
+            : "Grounded in local syllabus";
 
   if (!overview && loading) {
     return (
@@ -41,11 +45,11 @@ export function KpiStrip({ overview, loading }: { overview: TeacherOverview | nu
     );
   }
 
-  const total = m?.totalStudents || 14;
+  const total = m?.totalStudents || 1;
   const activeRatio = m ? Math.round((m.studentsWithActiveTraps / total) * 100) : 0;
   const topTrapRatio = m?.topTrap ? Math.round((m.topTrap.activeStudents / total) * 100) : 0;
   const podRatio = m ? Math.min(100, Math.round((m.activePods / 6) * 100)) : 0;
-  const syllabusRatio = s?.loaded ? 100 : s?.groundedIn === "local_syllabus_file" ? 65 : 15;
+  const syllabusRatio = s?.loaded ? 100 : s?.groundedIn === "subject_syllabus_summary" || s?.groundedIn === "local_syllabus_file" ? 65 : 15;
 
   return (
     <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-live="polite">

@@ -1,8 +1,12 @@
+import { Lock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Drawer } from "vaul";
+import { AskChatbotWidget } from "@/components/ask-chatbot";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, postJson } from "@/lib/api";
+import { chapterTitle, examName, subjectName } from "@/lib/curriculum";
 import { errorMessage, useMediaQuery } from "@/lib/helpers";
 import type { Drilldown, Lang, ReopenResponse, SyncResponse, TeacherOverview, Worksheet } from "@/lib/types";
 import { useApp } from "@/state/app-state";
@@ -15,7 +19,21 @@ import { WorksheetStudio } from "./worksheet-studio";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 export function TeacherWorkspace() {
-  const { lang, setGeniffy, teacherFilter, setTeacherFilter, teacherDrillId, setTeacherDrillId } = useApp();
+  const {
+    t,
+    lang,
+    user,
+    bootstrap,
+    setGeniffy,
+    teacherFilter,
+    setTeacherFilter,
+    teacherDrillId,
+    setTeacherDrillId,
+    teacherChapterId,
+    setTeacherChapterId,
+  } = useApp();
+  // the scope itself comes from the signed cookie; only the chapter filter is chosen here
+  const chapterQuery = teacherChapterId !== "all" ? `&chapterId=${encodeURIComponent(teacherChapterId)}` : "";
   const [overview, setOverview] = useState<TeacherOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -49,7 +67,7 @@ export function TeacherWorkspace() {
     const id = ++overviewReq.current;
     setOverviewLoading(true);
     try {
-      const data = await api<TeacherOverview>(`/api/teacher/batch?lang=${lang}`);
+      const data = await api<TeacherOverview>(`/api/teacher/batch?lang=${lang}${chapterQuery}`);
       if (id !== overviewReq.current) return;
       applyOverview(data);
       setOverviewError(null);
@@ -58,13 +76,13 @@ export function TeacherWorkspace() {
     } finally {
       if (id === overviewReq.current) setOverviewLoading(false);
     }
-  }, [lang, applyOverview]);
+  }, [lang, applyOverview, chapterQuery]);
 
   const loadWorksheet = useCallback(async (l: Lang) => {
     const id = ++wsReq.current;
     setWsLoading(true);
     try {
-      const data = await api<Worksheet>(`/api/teacher/worksheet?lang=${l}`);
+      const data = await api<Worksheet>(`/api/teacher/worksheet?lang=${l}${chapterQuery}`);
       if (id !== wsReq.current) return;
       setWorksheet(data);
       setWsError(null);
@@ -77,7 +95,7 @@ export function TeacherWorkspace() {
     } finally {
       if (id === wsReq.current) setWsLoading(false);
     }
-  }, []);
+  }, [chapterQuery]);
 
   const loadDrill = useCallback(async (studentId: string) => {
     const id = ++drillReq.current;
@@ -159,10 +177,49 @@ export function TeacherWorkspace() {
   };
 
   const showDrillPanel = Boolean(teacherDrillId);
+  const chapters = overview?.chapters ?? [];
+  const scopeLabel = [examName(bootstrap, user?.exam, lang) || user?.examLabel, subjectName(bootstrap, user?.subject, lang) || user?.subjectLabel]
+    .filter(Boolean)
+    .join(" · ");
+
+  const chooseChapter = (next: string) => {
+    setTeacherFilter("all"); // a misconception filter from another chapter would hide everything
+    setTeacherChapterId(next);
+  };
 
   return (
     <main id="main-content">
       <div className="print-hide">
+        {/* Locked single-subject header + chapter filter (no subject switcher: Sign Out, then sign in again to change scope) */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-white px-4 py-2.5 shadow-[var(--shadow-card)]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-[7px] border border-teal-line bg-cobalt-tint px-2.5 py-1 text-xs font-bold text-cobalt-ink">
+              <Lock className="size-3.5" aria-hidden="true" />
+              {t("lockedScope")} {scopeLabel || "…"}
+            </span>
+            <span className="text-xs font-semibold text-muted-foreground">{user?.displayName}</span>
+          </div>
+          <div className="flex min-w-[240px] items-center gap-1.5">
+            <span className="shrink-0 text-xs font-semibold text-ink-2">{t("chapterLabel")}</span>
+            <Select value={teacherChapterId} onValueChange={chooseChapter}>
+              <SelectTrigger
+                className="h-8 w-full min-w-[200px] max-w-[360px] rounded-[7px] border-border bg-white text-xs data-[size=default]:h-8"
+                aria-label={t("chapterLabel")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("chapterAll")}</SelectItem>
+                {chapters.map((c) => (
+                  <SelectItem key={c.id} value={c.id} lang={lang === "bn" ? "bn" : undefined}>
+                    {chapterTitle(c, lang)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
         <KpiStrip overview={overview} loading={overviewLoading} />
 
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_370px] xl:grid-cols-[minmax(0,1fr)_400px] 2xl:grid-cols-[minmax(0,1fr)_460px] 2xl:gap-10">
@@ -237,6 +294,8 @@ export function TeacherWorkspace() {
           </Drawer.Portal>
         </Drawer.Root>
       )}
+
+      <AskChatbotWidget mode="teacher" examId={user?.exam ?? null} subjectId={user?.subject ?? null} chapterId={teacherChapterId} />
 
       <WorksheetStudio
         worksheet={worksheet}

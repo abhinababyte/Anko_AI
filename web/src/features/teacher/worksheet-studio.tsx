@@ -1,5 +1,5 @@
 import { Check, Download, Printer, X } from "lucide-react";
-import { ErrorBanner } from "@/components/bits";
+import { ErrorBanner, Tag } from "@/components/bits";
 import { Segmented } from "@/components/segmented";
 import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,8 @@ export function WorksheetStudio({
     const url = URL.createObjectURL(new Blob([ws.markdown], { type: "text/markdown;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `remedial-worksheet-${ws.language}-${ws.date}.md`;
+    const slug = [ws.scope?.examId, ws.scope?.subjectId, ws.scope?.chapterId !== "all" ? ws.scope?.chapterId : null].filter(Boolean).join("-");
+    a.download = `remedial-worksheet-${slug ? `${slug}-` : ""}${ws.language}-${ws.date}.md`;
     document.body.append(a);
     a.click();
     a.remove();
@@ -120,6 +121,14 @@ export function WorksheetStudio({
               <p className="tnum font-mono text-xs text-muted-foreground">
                 {ws.batchId} · {ws.date}
               </p>
+              {ws.subjectSyllabus && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Tag tone="cobalt">{ws.subjectSyllabus.classScope}</Tag>
+                  <Tag tone="neutral" className="max-w-full truncate">
+                    {ws.subjectSyllabus.sourcePaperLabel.split(" · ")[0]}
+                  </Tag>
+                </div>
+              )}
               <p className="mt-3 text-ink-2 italic">{ws.instructions}</p>
               {ws.sections.length === 0 && <p className="mt-3 text-muted-foreground">No active misconceptions — nothing to remediate.</p>}
               {ws.sections.map((s, i) => (

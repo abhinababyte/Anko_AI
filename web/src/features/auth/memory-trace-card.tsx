@@ -122,7 +122,7 @@ export function MemoryTraceCard({
                     "w-full cursor-pointer truncate rounded-[5px] px-1.5 py-1 text-center font-mono text-[0.62rem] font-semibold whitespace-nowrap transition-all duration-300 ease-out",
                     active
                       ? isMastered
-                        ? "bg-[#0D6E6E] text-[#5EEAD4]"
+                        ? "bg-[#0B5E73] text-[#5EEAD4]"
                         : s.id === "recalled"
                           ? "bg-[#D97706]/25 text-[#FCD34D]"
                           : "bg-white/15 text-white"
@@ -170,8 +170,8 @@ export function MemoryTraceCard({
               className={cn(
                 "inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-all duration-300",
                 stage.id === "mastered"
-                  ? "border-[#14B8A6]/70 bg-[#0D6E6E]/60 text-[#5EEAD4] ring-1 ring-[#14B8A6]/40"
-                  : "border-[#14B8A6]/25 bg-[#0D6E6E]/20 text-[#5EEAD4]/70"
+                  ? "border-[#14B8A6]/70 bg-[#0B5E73]/60 text-[#5EEAD4] ring-1 ring-[#14B8A6]/40"
+                  : "border-[#14B8A6]/25 bg-[#0B5E73]/20 text-[#5EEAD4]/70"
               )}
             >
               <Check className="size-3 shrink-0" aria-hidden="true" />

@@ -4,60 +4,61 @@
 @import "@fontsource-variable/jetbrains-mono";
 
 /*
- * অঙ্ক AI — Warm Cotton Paper & Swiss Math Notebook palette (strictly light-colored).
- *   #FBF9F5 warm cotton paper canvas
- *   #FFFFFF elevated workspace & focal math cards
- *   #F3EFE6 recessed inset wells & margin tracks
- *   #E5DFD3 fine 1px Swiss hairline rules
+ * অঙ্ক AI — Cool Slate-Mist + Deep Teal-Blue + Warm Amber palette (tuned to the logo's
+ * #16213A ink, #1A93DF sky and #F97316 amber).
+ *   #E9EFF6 cool mist canvas (with a faint sky / amber ambient glow)
+ *   #FFFFFF elevated focal cards (sign-in, practice sheet) lifted by soft shadows
+ *   #DCE5F0 recessed slate inset wells & margin tracks
+ *   #C9D5E4 / #B5C4D8 hairline rules with clear definition on the tinted canvas
  *   #14171A deep ink charcoal typography
- *   #0D6E6E deep academic teal primary actions & mastery
- *   #D97706 / #B45309 warm terracotta-amber past-mistake highlights
+ *   #0B5E73 deep teal-blue primary actions & mastery
+ *   #D97706 / #B45309 warm amber past-mistake highlights
  */
 :root {
-  --background: #fbf9f5;
+  --background: #e9eff6;
   --foreground: #14171a;
-  --card: #f3efe6;
+  --card: #dce5f0;
   --card-foreground: #14171a;
   --popover: #ffffff;
   --popover-foreground: #14171a;
-  --primary: #0d6e6e;
+  --primary: #0b5e73;
   --primary-foreground: #ffffff;
-  --secondary: #f3efe6;
+  --secondary: #dfe7f2;
   --secondary-foreground: #14171a;
-  --muted: #f3efe6;
-  --muted-foreground: #525963;
-  --accent: #ede7db;
+  --muted: #dfe7f2;
+  --muted-foreground: #4a5566;
+  --accent: #d2dceb;
   --accent-foreground: #14171a;
   --destructive: #b91c1c;
-  --border: #e5dfd3;
-  --input: #d6cebf;
-  --ring: #0d6e6e;
+  --border: #c9d5e4;
+  --input: #b5c4d8;
+  --ring: #0b5e73;
   --radius: 0.75rem;
 
-  --paper: #fbf9f5;
-  --paper-2: #f3efe6;
+  --paper: #ebf1f8;
+  --paper-2: #dce5f0;
   --paper-sheet: #ffffff;
   --chalkboard: #14171a;
-  --line-2: #d6cebf;
+  --line-2: #b5c4d8;
   --ink-2: #3a4048;
-  --faint: #6b727c;
+  --faint: #5a6372;
 
   /* Semantic tokens mapped across existing utilities */
-  --cobalt-ink: #0a5555;
-  --cobalt-tint: #e6f3f2;
-  --teal-line: #b4dada;
+  --cobalt-ink: #09495a;
+  --cobalt-tint: #dff0f5;
+  --teal-line: #9ac9d6;
 
   --terra: #b45309;
-  --terra-tint: #fef8ec;
-  --terra-line: #f5d69e;
+  --terra-tint: #fef3c7;
+  --terra-line: #f6cd8b;
 
-  --emerald: #0d6e6e;
-  --emerald-tint: #e6f3f2;
-  --emerald-line: #b4dada;
+  --emerald: #0b5e73;
+  --emerald-tint: #dff0f5;
+  --emerald-line: #9ac9d6;
 
   --amber: #d97706;
-  --amber-tint: #fef8ec;
-  --amber-line: #f5d69e;
+  --amber-tint: #fef3c7;
+  --amber-line: #f6cd8b;
 }
 
 @theme inline {
@@ -110,8 +111,8 @@
   --font-bengali: "Noto Sans Bengali", "Noto Sans Bengali Variable", "Nirmala UI", "Plus Jakarta Sans", sans-serif;
   --font-mono: "JetBrains Mono", "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
 
-  --shadow-card: 0 1px 2px rgb(20 23 26 / 0.04), 0 8px 22px -12px rgb(20 23 26 / 0.09);
-  --shadow-float: 0 14px 36px -12px rgb(20 23 26 / 0.14), 0 2px 6px rgb(20 23 26 / 0.06);
+  --shadow-card: 0 1px 2px rgb(22 33 58 / 0.06), 0 10px 24px -12px rgb(22 33 58 / 0.16);
+  --shadow-float: 0 16px 38px -12px rgb(22 33 58 / 0.22), 0 2px 6px rgb(22 33 58 / 0.08);
 }
 
 @layer base {
@@ -124,6 +125,11 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    /* gentle ambient tint: logo sky in the top-left, logo amber in the bottom-right */
+    background-image:
+      radial-gradient(1100px 620px at 8% -8%, rgb(26 147 223 / 0.09), transparent 62%),
+      radial-gradient(900px 560px at 102% 108%, rgb(249 115 22 / 0.06), transparent 60%);
+    background-attachment: fixed;
     font-size: 15px;
     line-height: 1.55;
     text-rendering: optimizeLegibility;
@@ -170,7 +176,7 @@
   }
   /* Subtle radial-faded 24px Swiss math-notebook dot grid */
   .math-dot-grid {
-    background-image: radial-gradient(rgb(220 213 199 / 0.35) 1.15px, transparent 1.15px);
+    background-image: radial-gradient(rgb(148 168 194 / 0.35) 1.15px, transparent 1.15px);
     background-size: 24px 24px;
     -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
     mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
@@ -178,7 +184,7 @@
   /* Subtle ruled notebook background for problem workspaces */
   .notebook-paper {
     background-color: var(--paper-sheet);
-    background-image: linear-gradient(to bottom, transparent 31px, rgb(229 223 211 / 0.35) 32px);
+    background-image: linear-gradient(to bottom, transparent 31px, rgb(201 213 228 / 0.45) 32px);
     background-size: 100% 32px;
   }
   /* Tactile hover lift (2px, no tilt) */
@@ -260,6 +266,10 @@
 
 /* PRINT — body.print-worksheet prints ONLY #worksheetCard; answer key on a fresh page */
 @media print {
+  /* the floating Ask অঙ্ক AI chat never prints (it is fixed, so it would repeat on every page) */
+  .ask-chatbot {
+    display: none !important;
+  }
   body {
     background: #fff;
     font-size: 11.5pt;

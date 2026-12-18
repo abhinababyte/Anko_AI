@@ -168,7 +168,12 @@ await test("1. auth: signing, tamper rejection, allowlist, cross-student isolati
   const claims = JSON.parse(Buffer.from(payload!, "base64url").toString());
   const evil = Buffer.from(JSON.stringify({ ...claims, uid: "priya" })).toString("base64url");
   assert.equal(auth.verifySession(`${v}.${evil}.${sig}`), null, "swapped uid must fail");
-  assert.equal(auth.verifySession(`${v}.${payload}.${sig!.slice(0, -2)}AA`), null);
+  // tampered signature: change the first character (its 6 bits are all real digest bits),
+  // so the result always differs from sig — overwriting the tail with a fixed "AA" could
+  // reproduce sig itself whenever a fresh signature happened to end in "AA"
+  const badSig = (sig![0] === "A" ? "B" : "A") + sig!.slice(1);
+  assert.notEqual(badSig, sig);
+  assert.equal(auth.verifySession(`${v}.${payload}.${badSig}`), null, "tampered signature must fail");
   assert.equal(auth.verifySession("garbage"), null);
   assert.equal(auth.verifySession(""), null);
   assert.equal(auth.verifySession(auth.signSession("arjun", { now: 1000, ttlSeconds: 10 })), null);
@@ -179,6 +184,40 @@ await test("1. auth: signing, tamper rejection, allowlist, cross-student isolati
   process.env.SESSION_SECRET = saved;
   assert.equal(auth.verifySession(foreign), null, "foreign secret must fail");
   assert.throws(() => auth.signSession("mallory"));
+
+  // V2 scope claims: a student carries their own exam (never a subject); a teacher exactly one (exam, subject)
+  assert.deepEqual([auth.verifySession(t)?.exam, auth.verifySession(t)?.subject], ["madhyamik", undefined]);
+  const nandini = auth.verifySession(auth.signSession("nandini"))!;
+  assert.deepEqual([nandini.exam, nandini.subject], ["neet", undefined]);
+  const legacyTeacher = auth.verifySession(auth.signSession("teacher"))!;
+  assert.deepEqual([legacyTeacher.exam, legacyTeacher.subject], ["madhyamik", "mathematics"], "legacy teacher -> default scope");
+  const scoped = auth.verifySession(auth.signSession("mousumi", { exam: "hs", subject: "computer_science" }))!;
+  assert.deepEqual([scoped.uid, scoped.exam, scoped.subject], ["mousumi", "hs", "computer_science"]);
+  assert.throws(() => auth.signSession("arjun", { exam: "neet" }), "a student cannot be signed into another exam");
+  assert.throws(() => auth.signSession("arjun", { subject: "mathematics" }), "a student never carries a subject");
+  assert.throws(() => auth.signSession("teacher", { exam: "hs", subject: "history" }), "HS has no History");
+  assert.throws(() => auth.signSession("teacher", { exam: "wbjee" }), "a teacher needs both exam and subject");
+  // even correctly SIGNED claims are refused when the scope breaks the rules (defence in depth)
+  const { createHmac } = await import("node:crypto");
+  const forge = (claims: Record<string, unknown>) => {
+    const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const sig = createHmac("sha256", process.env.SESSION_SECRET!).update(`v1.${body}`).digest("base64url");
+    return `v1.${body}.${sig}`;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const claimBase = { v: 1, iat: now, exp: now + 600 };
+  assert.ok(auth.verifySession(forge({ ...claimBase, uid: "arjun", role: "student", exam: "madhyamik" })), "control: valid forged-format token");
+  for (const bad of [
+    { uid: "arjun", role: "student", exam: "neet" },
+    { uid: "arjun", role: "student", exam: "madhyamik", subject: "mathematics" },
+    { uid: "teacher", role: "teacher" },
+    { uid: "teacher", role: "teacher", exam: "wbjee" },
+    { uid: "teacher", role: "teacher", exam: "wbjee", subject: "biology" },
+    { uid: "teacher", role: "teacher", exam: "hs", subject: "history" },
+    { uid: "teacher", role: "teacher", exam: "cbse", subject: "physics" },
+  ]) {
+    assert.equal(auth.verifySession(forge({ ...claimBase, ...bad })), null, JSON.stringify(bad));
+  }
 
   const fake = new FakeMemory();
   const store = new CohortStore({ file: stateFile("t1"), memory: fake, reconcileIntervalMs: 60_000 });

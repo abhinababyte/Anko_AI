@@ -5,6 +5,89 @@ export type ChipLang = "en" | "bn" | "banglish";
 export type LlmMode = "gemini" | "openai" | "adaptive-local";
 export type Role = "student" | "teacher";
 
+export type ExamId = "madhyamik" | "hs" | "wbjee" | "neet";
+export type SubjectId =
+  | "mathematics"
+  | "physical_science"
+  | "life_science"
+  | "physics"
+  | "chemistry"
+  | "biology"
+  | "computer_science"
+  | "bengali"
+  | "english"
+  | "history"
+  | "geography";
+
+export interface ExamMeta {
+  id: ExamId;
+  nameEn: string;
+  nameBn: string;
+  shortEn: string;
+  shortBn: string;
+  board: string;
+  classLevel: string;
+}
+
+export interface SubjectMeta {
+  id: SubjectId;
+  nameEn: string;
+  nameBn: string;
+}
+
+export interface ChapterDef {
+  id: string;
+  examId: ExamId;
+  subjectId: SubjectId;
+  titleEn: string;
+  titleBn: string;
+  order: number;
+  /** present on session / teacher payloads */
+  questionCount?: number;
+  misconceptionIds?: string[];
+}
+
+export interface QuestionOption {
+  label: "A" | "B" | "C" | "D";
+  value: string;
+  textEn: string;
+  textBn: string;
+}
+
+export interface AskSuggestion {
+  en: string;
+  bn: string;
+}
+
+export interface TeacherProfile {
+  id: string;
+  name: string;
+  nameBn: string;
+}
+
+/** Scope echoed by /api/tutor/open. */
+export interface CurriculumScopeInfo {
+  examId: ExamId;
+  subjectId: SubjectId;
+  chapterId: string;
+  chapters: ChapterDef[];
+}
+
+export interface SubjectSyllabusMeta {
+  titleEn: string;
+  titleBn: string;
+  classScope: string;
+  pdfFilename: string;
+  sourcePaperLabel: string;
+}
+
+/** Scope echoed by the teacher routes (locked to the signed cookie's exam + subject). */
+export interface TeacherScopeInfo {
+  scope: { examId: ExamId | null; subjectId: SubjectId | null; chapterId: string };
+  chapters: ChapterDef[];
+  subjectSyllabus: SubjectSyllabusMeta | null;
+}
+
 export interface GeniffyStatus {
   configured: boolean;
   region?: string;
@@ -24,6 +107,11 @@ export interface MisconceptionDef {
   remedyEn: string;
   remedyBn: string;
   masteryTarget: number;
+  examId?: ExamId;
+  subjectId?: SubjectId;
+  chapterId?: string;
+  chapterTitleEn?: string;
+  chapterTitleBn?: string;
 }
 
 export interface Question {
@@ -37,12 +125,19 @@ export interface Question {
   hintEn: string;
   hintBn: string;
   reasoningChips: Record<ChipLang, string[]>;
+  examId: ExamId;
+  subjectId: SubjectId;
+  chapterId: string;
+  questionFormat: "mcq" | "written";
+  examSourceBadge: string;
+  options?: QuestionOption[];
 }
 
 export interface BootstrapStudent {
   id: string;
   name: string;
   exam: string;
+  examId: ExamId;
   language: Lang;
   space: string;
   activeMisconceptions: number;
@@ -55,6 +150,12 @@ export interface Bootstrap {
   topics: string[];
   misconceptions: Record<string, MisconceptionDef>;
   questions: Question[];
+  exams: Record<ExamId, ExamMeta>;
+  subjects: Record<SubjectId, SubjectMeta>;
+  examSubjects: Record<ExamId, SubjectId[]>;
+  chapters: ChapterDef[];
+  askSuggestions: Partial<Record<ExamId, Partial<Record<SubjectId, AskSuggestion[]>>>>;
+  teachers: TeacherProfile[];
   geniffy: GeniffyStatus;
   llmMode: LlmMode;
 }
@@ -64,11 +165,26 @@ export interface Me {
   userId: string;
   role: Role;
   displayName: string;
+  /** student: their exam; teacher: the locked exam */
+  exam: ExamId | null;
+  /** teacher only: the one locked subject */
+  subject: SubjectId | null;
+  examLabel?: string | null;
+  subjectLabel?: string | null;
   expiresAt?: string;
+}
+
+export interface SubjectTrapCount {
+  active: number;
+  mastered: number;
+  questions: number;
 }
 
 export interface UiMisconception {
   misconceptionId: string;
+  examId?: ExamId | null;
+  subjectId?: SubjectId | null;
+  chapterId?: string | null;
   status: "active" | "mastered";
   streak: number;
   required: number;
@@ -97,8 +213,12 @@ export interface UiStudent {
   id: string;
   name: string;
   exam: string;
+  examId?: ExamId;
+  subjectId?: SubjectId | null;
   space: string;
   misconceptions: UiMisconception[];
+  /** keyed by subject of the student's exam (the API returns a map, not an array) */
+  subjectTrapCounts?: Partial<Record<SubjectId, SubjectTrapCount>>;
   recentAttempts: UiAttempt[];
 }
 
@@ -131,8 +251,10 @@ export interface PromptPreview {
 export interface TutorSession {
   memoryEnabled: boolean;
   student: UiStudent;
+  scope: CurriculumScopeInfo;
   question: Question;
   targetedMisconceptionId: string | null;
+  chapterFallback?: boolean;
   evidenceCard: EvidenceCard | null;
   tutorGreeting: string;
   memoryPromptPreview: PromptPreview;
@@ -161,6 +283,7 @@ export interface AskResult {
   memoryEnabled: boolean;
   usedMemory: boolean;
   saved: false;
+  scope?: { examId: ExamId; subjectId: SubjectId; chapterId: string };
 }
 
 export type MemoryStatus = "pending_write" | "reading" | "learned" | "failed" | "correction_pending" | "corrected";
@@ -208,8 +331,9 @@ export interface SourceRecord {
   saidAt: string | null;
 }
 
-export interface TeacherOverview {
+export interface TeacherOverview extends TeacherScopeInfo {
   batchSpace: string;
+  studentCount?: number;
   metrics: {
     totalStudents: number;
     studentsWithActiveTraps: number;
@@ -220,7 +344,7 @@ export interface TeacherOverview {
   syllabus: {
     loaded: boolean;
     sourceCount: number;
-    groundedIn: "geniffy_batch_context" | "local_syllabus_file" | "none";
+    groundedIn: "geniffy_batch_context" | "subject_syllabus_summary" | "local_syllabus_file" | "none";
     lastUpload: { filename: string; reused: boolean } | null;
   };
   batchContext: { contextText: string; sources: SourceRecord[] };
@@ -267,7 +391,7 @@ export interface ReopenResponse {
   student: Drilldown;
 }
 
-export interface Worksheet {
+export interface Worksheet extends Partial<TeacherScopeInfo> {
   language: Lang;
   title: string;
   batchId: string;
@@ -294,6 +418,12 @@ export interface SyllabusUpload {
   source: { id: string } | null;
   reused: boolean;
   geniffyConfigured: boolean;
+  /** subject syllabus sync only */
+  externalId?: string;
+  examId?: ExamId;
+  subjectId?: SubjectId;
+  titleEn?: string;
+  titleBn?: string;
 }
 
 export interface SyncResponse {

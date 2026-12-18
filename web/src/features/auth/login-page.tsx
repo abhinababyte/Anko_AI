@@ -1,26 +1,41 @@
 import { ArrowRight, ChevronDown, GraduationCap, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorBanner } from "@/components/bits";
 import { AppFooter, BrandLockup } from "@/components/brand";
 import { Field, TextInput } from "@/components/field-controls";
-import { Segmented } from "@/components/segmented";
+
 import { TiltCard } from "@/components/tilt-card";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
+import { EXAM_ORDER, examName, subjectName, subjectsOf } from "@/lib/curriculum";
 import { errorMessage, resolveStudentInput } from "@/lib/helpers";
-import type { BootstrapStudent, Lang, Role } from "@/lib/types";
+import type { BootstrapStudent, ExamId, Lang, Role, SubjectId, TeacherProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { RoleMismatchError, useApp } from "@/state/app-state";
 import { LazyMemoryPolyhedron } from "./lazy-polyhedron";
 import { MemoryTraceCard } from "./memory-trace-card";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
-const FEATURED_ORDER = ["arjun", "priya", "rohan", "ananya"] as const;
+/** Featured first (Arjun's demo order), then the rest of that exam's cohort. */
+const FEATURED_ORDER = ["arjun", "priya", "rohan", "ananya"];
+const FEATURED_COUNT = 4;
+const FALLBACK_TEACHERS: TeacherProfile[] = [
+  { id: "teacher", name: "Batch Teacher", nameBn: "ব্যাচ শিক্ষক" },
+  { id: "anirban", name: "Anirban Sir", nameBn: "অনির্বাণ স্যার" },
+  { id: "mousumi", name: "Mousumi Ma'am", nameBn: "মৌসুমী ম্যাম" },
+  { id: "subhajit", name: "Subhajit Sir", nameBn: "শুভজিৎ স্যার" },
+];
 
 export function LoginPage() {
   const { t, lang, setLang, bootstrap, reloadBootstrap, bootError, signIn, authNotice, clearAuthNotice } = useApp();
+
+  // The login page is English-only (the EN / বাংলা switch lives in the signed-in workspace header),
+  // so whatever language a previous session used, the login screen renders in English.
+  useEffect(() => {
+    if (lang !== "en") setLang("en");
+  }, [lang, setLang]);
   const [role, setRole] = useState<Role>("student");
   const [studentInput, setStudentInput] = useState("");
   const [teacherInput, setTeacherInput] = useState("");
@@ -30,22 +45,36 @@ export function LoginPage() {
   const [showFullRoster, setShowFullRoster] = useState(false);
   const [rosterQuery, setRosterQuery] = useState("");
   const [traceStageIndex, setTraceStageIndex] = useState(0);
+  const [studentExam, setStudentExam] = useState<ExamId>("madhyamik");
+  const [teacherExam, setTeacherExam] = useState<ExamId | null>(null);
+  const [teacherSubject, setTeacherSubject] = useState<SubjectId | null>(null);
 
   const students = bootstrap?.students ?? [];
+  const teachers = bootstrap?.teachers?.length ? bootstrap.teachers : FALLBACK_TEACHERS;
   const bn = lang === "bn";
 
-  const featuredStudents = useMemo(() => {
-    const byId = new Map(students.map((s) => [s.id, s]));
-    return FEATURED_ORDER.map((id) => byId.get(id)).filter((s): s is BootstrapStudent => Boolean(s));
-  }, [students]);
+  /** Every student of the chosen exam, featured demo profiles first. */
+  const examStudents = useMemo(() => {
+    const rank = (id: string) => {
+      const i = FEATURED_ORDER.indexOf(id);
+      return i === -1 ? FEATURED_ORDER.length : i;
+    };
+    return students
+      .filter((s) => s.examId === studentExam)
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => rank(a.s.id) - rank(b.s.id) || a.i - b.i)
+      .map(({ s }) => s);
+  }, [students, studentExam]);
+
+  const featuredStudents = examStudents.slice(0, FEATURED_COUNT);
 
   const filteredRoster = useMemo(() => {
     const q = rosterQuery.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q) || s.exam.toLowerCase().includes(q)
-    );
-  }, [students, rosterQuery]);
+    if (!q) return examStudents;
+    return examStudents.filter((s) => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
+  }, [examStudents, rosterQuery]);
+
+  const teacherSubjects = subjectsOf(bootstrap, teacherExam);
 
   const busy = pendingId !== null;
 
@@ -58,32 +87,60 @@ export function LoginPage() {
   };
 
   const executeLogin = async (targetUserId: string, expectedRole: Role) => {
+    // Teacher guard: one exam AND one subject must be chosen before any sign-in attempt.
+    if (expectedRole === "teacher" && (!teacherExam || !teacherSubject)) {
+      setFieldError(!teacherExam ? t("errExamRequired") : t("errSubjectRequired"));
+      return;
+    }
     setPendingId(targetUserId);
     setFieldError(null);
     setServerError(null);
     clearAuthNotice();
     try {
-      const me = await signIn(targetUserId, expectedRole);
+      const me = await signIn(
+        targetUserId,
+        expectedRole,
+        expectedRole === "teacher" ? { exam: teacherExam!, subject: teacherSubject! } : { exam: studentExam }
+      );
+      const scope = [me.examLabel, me.subjectLabel].filter(Boolean).join(" · ");
       toast.success(
         me.role === "teacher"
           ? bn
-            ? "শিক্ষক ড্যাশবোর্ড চালু হয়েছে"
-            : "Signed in to Teacher Batch View"
+            ? `শিক্ষক ভিউ চালু · ${scope}`
+            : `Signed in to Teacher View · ${scope}`
           : bn
             ? `স্বাগতম, ${me.displayName}`
-            : `Signed in as ${me.displayName}`
+            : `Signed in as ${me.displayName}${scope ? ` · ${scope}` : ""}`
       );
     } catch (err) {
       if (err instanceof RoleMismatchError) {
         setFieldError(expectedRole === "student" ? t("errTeacherInStudent") : t("errStudentInTeacher"));
       } else if (err instanceof ApiError && err.status === 401) {
         setFieldError(expectedRole === "student" ? t("errUnknownStudent") : t("errUnknownTeacher"));
+      } else if (err instanceof ApiError && (err.status === 400 || err.status === 403)) {
+        // e.g. 403 forbidden_exam_scope: "Subham Das is enrolled in NEET, not Madhyamik."
+        setFieldError(err.message);
       } else {
         setServerError(errorMessage(err));
       }
     } finally {
       setPendingId(null);
     }
+  };
+
+  const chooseStudentExam = (exam: ExamId) => {
+    if (busy) return;
+    setStudentExam(exam);
+    setShowFullRoster(false);
+    setRosterQuery("");
+    setFieldError(null);
+  };
+
+  const chooseTeacherExam = (exam: ExamId) => {
+    if (busy) return;
+    setTeacherExam(exam);
+    setTeacherSubject(null); // a subject of the previous exam can never be submitted
+    setFieldError(null);
   };
 
   const handleStudentSubmit = (e: FormEvent) => {
@@ -112,7 +169,8 @@ export function LoginPage() {
       setFieldError(t("errStudentInTeacher"));
       return;
     }
-    void executeLogin(trimmed, "teacher");
+    const byName = teachers.find((tp) => tp.name.toLowerCase() === trimmed);
+    void executeLogin(byName?.id ?? trimmed, "teacher");
   };
 
   return (
@@ -121,29 +179,37 @@ export function LoginPage() {
       <div aria-hidden="true" className="math-dot-grid pointer-events-none fixed inset-0 z-0" />
 
       {/* Single Slim Top Bar (h-14) */}
-      <header className="relative z-10 shrink-0 border-b border-border bg-background/95">
+      <header className="relative z-10 shrink-0 border-b border-border bg-[#F4F8FC]/92 backdrop-blur-[6px]">
         <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
-          <BrandLockup />
-
-          <div className="flex items-center gap-2">
-            <Segmented<Lang>
-              size="sm"
-              label="Language"
-              value={lang}
-              onChange={setLang}
-              options={[
-                { value: "en", label: "EN" },
-                { value: "bn", label: "বাংলা", lang: "bn" },
-              ]}
-            />
-          </div>
+          <BrandLockup size="lg" />
+          {/* "How অঙ্ক AI learns" — three steps in one line; the full detail is in each step's tooltip */}
+          <ol aria-label={t("loginStepsLabel")} className="hidden min-w-0 items-center gap-2 md:flex lg:gap-3 xl:gap-4">
+            {(
+              [
+                ["01", t("loginStep1Title"), t("loginStep1Body")],
+                ["02", t("loginStep2Title"), t("loginStep2Body")],
+                ["03", t("loginStep3Title"), t("loginStep3Body")],
+              ] as const
+            ).map(([n, title, body], i) => (
+              <li key={n} className="flex shrink-0 items-center gap-2 lg:gap-3 xl:gap-4">
+                {i > 0 && <ArrowRight className="size-4 shrink-0 text-faint" aria-hidden="true" />}
+                <span
+                  title={body}
+                  className="inline-flex cursor-help items-baseline gap-1.5 rounded-full border border-border bg-white/70 px-3 py-1.5 whitespace-nowrap md:px-2.5 lg:gap-2 lg:px-4 xl:px-5"
+                >
+                  <span className="tnum font-mono text-[0.72rem] leading-none font-bold text-primary lg:text-[0.82rem] xl:text-[0.9rem]">{n}</span>
+                  <span className="text-[0.75rem] leading-none font-semibold text-foreground lg:text-[0.86rem] xl:text-[0.95rem]">{title}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
       </header>
 
       {/* 12-Column Asymmetric Bento Editorial Stage inside 100dvh */}
       <main
         id="main-content"
-        className="relative z-10 mx-auto grid w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 flex-1 grid-cols-1 content-center items-center gap-6 py-6 sm:py-8 lg:grid-cols-12 lg:gap-8 lg:py-10 xl:gap-12 2xl:gap-16"
+        className="relative z-10 mx-auto grid w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 flex-1 grid-cols-1 content-center items-center gap-6 py-6 sm:py-7 lg:grid-cols-12 lg:gap-8 lg:py-6 xl:gap-12 2xl:gap-16"
       >
         {/* Left Hero Column (Cols 1-7): Oversized Fraunces + 3D Memory Polyhedron + Dark-Charcoal Memory Trace Card */}
         <div className="flex flex-col justify-center gap-4 lg:col-span-7 xl:gap-6 2xl:col-span-8">
@@ -159,8 +225,8 @@ export function LoginPage() {
                   t("loginHeadline")
                 ) : (
                   <>
-                    Mistakes leave a trail. Your tutor{" "}
-                    <em className="italic text-[#0D6E6E]">reads it before you solve.</em>
+                    Every mistake tells a story.{" "}
+                    <em className="italic text-primary">Your tutor reads it before you solve.</em>
                   </>
                 )}
               </h1>
@@ -190,7 +256,7 @@ export function LoginPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, delay: 0.1, ease: EASE }}
           aria-label="Workspace sign in"
-          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-[#0D6E6E] bg-white p-5 shadow-[0_14px_34px_-10px_rgba(20,23,26,0.08)] lg:col-span-5 xl:p-7 2xl:col-span-4 2xl:p-9"
+          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-primary bg-white p-5 shadow-[0_18px_40px_-14px_rgba(22,33,58,0.22)] lg:col-span-5 xl:p-7 2xl:col-span-4 2xl:p-9"
         >
           <div>
             {/* Role Tab Switcher */}
@@ -250,6 +316,10 @@ export function LoginPage() {
                 transition={{ duration: 0.18, ease: EASE }}
                 className="mt-3.5"
               >
+                <StepLabel>{t("studentStep1")}</StepLabel>
+                <ExamPills value={studentExam} onChange={chooseStudentExam} disabled={busy} lang={lang} name="student-exam" />
+
+                <StepLabel className="mt-3">{t("studentStep2")}</StepLabel>
                 <form onSubmit={handleStudentSubmit} noValidate className="flex flex-col gap-2">
                   <Field id="student-id-input" label={t("studentIdLabel")} error={fieldError}>
                     <TextInput
@@ -285,8 +355,10 @@ export function LoginPage() {
                 {/* Compact 2x2 Grid of Clickable Demo Student Tiles */}
                 <div className="mt-3.5 border-t border-border pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-ink-2">{t("quickProfilesTitle")}</span>
-                    {students.length > featuredStudents.length && (
+                    <span className="text-xs font-bold text-ink-2">
+                      {t("quickProfilesTitle")} · {examName(bootstrap, studentExam, lang)}
+                    </span>
+                    {examStudents.length > featuredStudents.length && (
                       <button
                         type="button"
                         onClick={() => setShowFullRoster((v) => !v)}
@@ -294,11 +366,12 @@ export function LoginPage() {
                         className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                       >
                         <ChevronDown className={cn("size-3.5 transition-transform duration-150", showFullRoster && "rotate-180")} aria-hidden="true" />
-                        {showFullRoster ? t("hideRosterToggle") : t("allRosterToggle")}
+                        {showFullRoster ? t("hideRosterToggle") : `${t("allRosterToggle")} (${examStudents.length})`}
                       </button>
                     )}
                   </div>
 
+                  {featuredStudents.length === 0 && <p className="mt-2 text-xs text-muted-foreground">{t("noStudentsForExam")}</p>}
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {featuredStudents.map((s) => (
                       <StudentChip
@@ -369,6 +442,40 @@ export function LoginPage() {
                 transition={{ duration: 0.18, ease: EASE }}
                 className="mt-3.5"
               >
+                <StepLabel>{t("teacherStep1")}</StepLabel>
+                <ExamPills value={teacherExam} onChange={chooseTeacherExam} disabled={busy} lang={lang} name="teacher-exam" />
+
+                <StepLabel className="mt-3">{t("teacherStep2")}</StepLabel>
+                {teacherExam ? (
+                  <div role="radiogroup" aria-label={t("subjectLabel")} className="flex flex-wrap gap-1.5">
+                    {teacherSubjects.map((sid) => {
+                      const on = teacherSubject === sid;
+                      return (
+                        <button
+                          key={sid}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          disabled={busy}
+                          onClick={() => {
+                            setTeacherSubject(sid);
+                            setFieldError(null);
+                          }}
+                          className={cn(
+                            "min-h-8 cursor-pointer rounded-[7px] border px-2.5 py-1 text-xs font-semibold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
+                            on ? "border-primary bg-primary text-white" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
+                          )}
+                        >
+                          {subjectName(bootstrap, sid, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{t("errExamRequired")}</p>
+                )}
+
+                <StepLabel className="mt-3">{t("teacherStep3")}</StepLabel>
                 <form onSubmit={handleTeacherSubmit} noValidate className="flex flex-col gap-2">
                   <Field id="teacher-id-input" label={t("teacherIdLabel")} error={fieldError}>
                     <TextInput
@@ -401,24 +508,30 @@ export function LoginPage() {
                   </Button>
                 </form>
 
-                <div className="mt-3.5 space-y-2.5 border-t border-border pt-3">
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    Inspect cohort misconceptions, trigger remedial overrides, and print bilingual worksheets.
-                  </p>
-                  <TiltCard maxTilt={2} scale={1.005} disabled={busy} className="rounded-[8px]">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-9 w-full bg-paper px-3.5"
-                      disabled={busy}
-                      onClick={() => void executeLogin("teacher", "teacher")}
-                    >
-                      <UserCheck className="size-3.5 text-primary" aria-hidden="true" />
-                      {t("teacherQuickFillBtn")}
-                      {pendingId === "teacher" && <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />}
-                    </Button>
-                  </TiltCard>
+                <div className="mt-3.5 border-t border-border pt-3">
+                  <span className="text-xs font-bold text-ink-2">{t("teacherProfilesTitle")}</span>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {teachers.map((tp) => (
+                      <TiltCard key={tp.id} maxTilt={2.4} scale={1.01} disabled={busy} className="rounded-[9px]">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void executeLogin(tp.id, "teacher")}
+                          className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] border-border border-l-primary/40 bg-paper px-3 text-left transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-l-primary hover:bg-white active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-60"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <UserCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="truncate text-xs font-bold text-foreground">{bn ? tp.nameBn : tp.name}</span>
+                          </span>
+                          {pendingId === tp.id ? (
+                            <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />
+                          ) : (
+                            <span className="font-mono text-[0.66rem] text-muted-foreground">{tp.id}</span>
+                          )}
+                        </button>
+                      </TiltCard>
+                    ))}
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -426,43 +539,64 @@ export function LoginPage() {
 
           {/* Clean Bottom Status Strip */}
           <footer className="tnum mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 font-mono text-[0.7rem] text-muted-foreground">
-            <span>{students.length || 14} Students</span>
+            <span>{students.length || 15} Students</span>
+            <span aria-hidden="true">·</span>
+            <span>4 Exams</span>
             <span aria-hidden="true">·</span>
             <span>3 Languages</span>
             <span aria-hidden="true">·</span>
             <span className="font-semibold text-primary">2/2 Mastery Rule</span>
           </footer>
         </motion.section>
-
-        {/* Desktop-only "how it works" strip: balances wide screens without pushing sign-in down on phones */}
-        <motion.ol
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, delay: 0.16, ease: EASE }}
-          aria-label={t("loginStepsLabel")}
-          className="hidden grid-cols-3 gap-6 border-t border-line-2 pt-6 lg:col-span-12 lg:grid xl:gap-10 xl:pt-8"
-        >
-          {(
-            [
-              ["01", t("loginStep1Title"), t("loginStep1Body")],
-              ["02", t("loginStep2Title"), t("loginStep2Body")],
-              ["03", t("loginStep3Title"), t("loginStep3Body")],
-            ] as const
-          ).map(([n, title, body]) => (
-            <li key={n} className="flex gap-3.5">
-              <span className="tnum font-mono text-sm font-bold text-primary xl:text-base">{n}</span>
-              <div className="min-w-0">
-                <h2 className="text-[0.95rem] font-semibold text-foreground xl:text-base 2xl:text-[1.08rem]">{title}</h2>
-                <p className="mt-1 max-w-[46ch] text-[0.84rem] leading-relaxed text-muted-foreground xl:text-[0.9rem] 2xl:text-[0.96rem]">{body}</p>
-              </div>
-            </li>
-          ))}
-        </motion.ol>
       </main>
 
-      <div className="relative z-10 mx-auto w-full max-w-[1680px] px-4 pb-6 sm:px-8 lg:px-12">
+      <div className="relative z-10 mx-auto w-full max-w-[1680px] px-4 pb-4 sm:px-8 lg:px-12">
         <AppFooter />
       </div>
+    </div>
+  );
+}
+
+function StepLabel({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <p className={cn("mb-1.5 text-[0.72rem] font-bold tracking-[0.01em] text-ink-2", className)}>{children}</p>;
+}
+
+/** Single-select exam pills (Madhyamik · HS Science · WBJEE · NEET). */
+function ExamPills({
+  value,
+  onChange,
+  disabled,
+  lang,
+  name,
+}: {
+  value: ExamId | null;
+  onChange: (e: ExamId) => void;
+  disabled: boolean;
+  lang: Lang;
+  name: string;
+}) {
+  const { bootstrap, t } = useApp();
+  return (
+    <div role="radiogroup" aria-label={t("examLabel")} data-group={name} className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+      {EXAM_ORDER.map((id) => {
+        const on = value === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            onClick={() => onChange(id)}
+            className={cn(
+              "min-h-8 cursor-pointer truncate rounded-[7px] border px-2 py-1 text-xs font-bold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
+              on ? "border-primary bg-cobalt-tint text-cobalt-ink" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
+            )}
+          >
+            {examName(bootstrap, id, lang) || id}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -480,12 +614,7 @@ function StudentChip({
 }) {
   const firstName = student.name.split(" ")[0] ?? student.name;
   const isFresh = student.id === "arjun" && student.attemptCount === 0;
-  const sub =
-    student.language === "bn"
-      ? "বাংলা"
-      : isFresh
-        ? "Fresh Start"
-        : `${student.activeMisconceptions} Active`;
+  const sub = isFresh ? "Fresh Start" : student.language === "bn" ? "Bengali" : `${student.activeMisconceptions} Active`;
 
   return (
     <TiltCard maxTilt={2.4} scale={1.01} disabled={disabled} className="rounded-[9px]">
@@ -496,8 +625,8 @@ function StudentChip({
         className={cn(
           "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] px-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-8px_rgba(20,23,26,0.14)] active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-60",
           isFresh
-            ? "border-teal-line border-l-[#0D6E6E] bg-cobalt-tint/55 hover:border-primary"
-            : "border-border border-l-[#0D6E6E]/40 bg-background hover:border-line-2 hover:border-l-[#0D6E6E] hover:bg-white"
+            ? "border-teal-line border-l-primary bg-cobalt-tint/55 hover:border-primary"
+            : "border-border border-l-primary/40 bg-paper hover:border-line-2 hover:border-l-primary hover:bg-white"
         )}
       >
         <div className="flex min-w-0 items-center gap-1.5">

@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, fetchMe, loginUser, logoutUser, setUnauthorizedHandler } from "@/lib/api";
+import { api, fetchMe, loginUser, logoutUser, setUnauthorizedHandler, type LoginScope } from "@/lib/api";
 import { stopSpeaking } from "@/lib/helpers";
 import { translate, type I18nKey } from "@/lib/i18n";
-import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, Me, Role } from "@/lib/types";
+import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, Me, Role, SubjectId } from "@/lib/types";
 
 export interface StudentStepperBridge {
   steps: {
@@ -52,7 +52,8 @@ interface AppState {
   authLoading: boolean;
   authNotice: string | null;
   clearAuthNotice: () => void;
-  signIn: (userId: string, expectedRole?: Role) => Promise<Me>;
+  /** `scope` = { exam } for a student, { exam, subject } for a teacher (bound into the signed cookie). */
+  signIn: (userId: string, expectedRole?: Role, scope?: LoginScope) => Promise<Me>;
   signOut: () => Promise<void>;
 
   // Bootstrap & Environment status
@@ -64,8 +65,15 @@ interface AppState {
   bootError: string | null;
 
   // Student session controls
+  /** Legacy topic hint (Arjun's demo uses "Fractions"); only sent while chapterId is "auto". */
   topic: string;
   setTopic: (t: string) => void;
+  /** Subject of the student's exam; null until the first session resolves the server default. */
+  subjectId: SubjectId | null;
+  setSubjectId: (s: SubjectId | null) => void;
+  /** "auto" = target the subject's top active mistake, else a chapter id. */
+  chapterId: string;
+  setChapterId: (c: string) => void;
   sessionDate: string;
   setSessionDate: (d: string) => void;
   memoryEnabled: boolean;
@@ -82,6 +90,9 @@ interface AppState {
   setTeacherFilter: (f: string) => void;
   teacherDrillId: string | null;
   setTeacherDrillId: (id: string | null) => void;
+  /** "all" = whole locked subject, else a chapter id of it. */
+  teacherChapterId: string;
+  setTeacherChapterId: (c: string) => void;
 
   // Compact header demo stepper bridge for Student workspace
   studentStepper: StudentStepperBridge | null;
@@ -101,6 +112,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [bootError, setBootError] = useState<string | null>(null);
 
   const [topic, setTopic] = useState("auto");
+  const [subjectId, setSubjectId] = useState<SubjectId | null>(null);
+  const [chapterId, setChapterId] = useState("auto");
+  const [teacherChapterId, setTeacherChapterId] = useState("all");
   const [sessionDate, setSessionDate] = useState(DEMO_START_DATE);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [chipLang, setChipLang] = useState<ChipLang | null>(null);
@@ -114,6 +128,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const resetWorkspaceState = useCallback(() => {
     stopSpeaking();
     setTopic("auto");
+    setSubjectId(null);
+    setChapterId("auto");
+    setTeacherChapterId("all");
     setSessionDate(DEMO_START_DATE);
     setMemoryEnabled(true);
     setChipLang(null);
@@ -162,18 +179,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       setUser(null);
       resetWorkspaceState();
-      setAuthNotice(translate(lang, "sessionExpiredNotice"));
+      setLang("en"); // the login page is English-only
+      setAuthNotice(translate("en", "sessionExpiredNotice"));
     });
     return () => setUnauthorizedHandler(null);
-  }, [lang, resetWorkspaceState]);
+  }, [resetWorkspaceState]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
   const signIn = useCallback(
-    async (userId: string, expectedRole?: Role) => {
-      const me = await loginUser(userId);
+    async (userId: string, expectedRole?: Role, scope?: LoginScope) => {
+      const me = await loginUser(userId, scope);
       if (expectedRole && me.role !== expectedRole) {
         await logoutUser().catch(() => {});
         throw new RoleMismatchError(me.role, expectedRole);
@@ -195,6 +213,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
     setUser(null);
     resetWorkspaceState();
+    setLang("en"); // a Bengali workspace always signs out to the English login page
     setAuthNotice(null);
   }, [resetWorkspaceState]);
 
@@ -221,6 +240,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       bootError,
       topic,
       setTopic,
+      subjectId,
+      setSubjectId,
+      chapterId,
+      setChapterId,
       sessionDate,
       setSessionDate,
       memoryEnabled,
@@ -235,6 +258,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setTeacherFilter,
       teacherDrillId,
       setTeacherDrillId,
+      teacherChapterId,
+      setTeacherChapterId,
       studentStepper,
       setStudentStepper,
     }),
@@ -252,6 +277,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       geniffy,
       bootError,
       topic,
+      subjectId,
+      chapterId,
       sessionDate,
       memoryEnabled,
       chipLang,
@@ -260,6 +287,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       memoryVaultOpen,
       teacherFilter,
       teacherDrillId,
+      teacherChapterId,
       studentStepper,
     ]
   );

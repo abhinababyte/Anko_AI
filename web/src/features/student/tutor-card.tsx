@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { speak, stopSpeaking } from "@/lib/helpers";
-import type { AttemptResult, ChipLang, EvidenceCard as Evidence, TutorSession } from "@/lib/types";
+import type { AttemptResult, ChipLang, EvidenceCard as Evidence, QuestionOption, TutorSession } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
@@ -30,6 +30,18 @@ export interface Feedback {
 }
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+
+/** Is this option the current answer? (its value, or its letter as typed / filled by the demo stepper) */
+function optionSelected(opt: QuestionOption, answer: string): boolean {
+  const a = answer
+    .trim()
+    .toLowerCase()
+    .replace(/^option\s*/, "")
+    .replace(/^[([]\s*([a-d])\s*[)\]]$/, "$1")
+    .replace(/^([a-d])[).]$/, "$1");
+  if (!a) return false;
+  return a === opt.value.trim().toLowerCase() || a === opt.label.toLowerCase();
+}
 
 export function TutorCard({
   session,
@@ -109,7 +121,7 @@ export function TutorCard({
   return (
     <motion.section
       layout="position"
-      aria-label="Active math problem workspace"
+      aria-label="Active practice problem workspace"
       className={cn(
         "relative mt-2 overflow-hidden rounded-[14px] border transition-[background-color,box-shadow] duration-300",
         off
@@ -200,8 +212,15 @@ export function TutorCard({
             {/* Bright White Focal Math Problem Stage (no raw dev question IDs!) */}
             <div className="rounded-[12px] border border-border bg-background/60 px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Tag tone="cobalt">{q?.topic ?? "Mathematics"}</Tag>
-                <span className="marginalia">CURRENT PROBLEM</span>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  {q?.examSourceBadge && (
+                    <Tag tone="neutral" className="max-w-full truncate font-mono">
+                      {q.examSourceBadge}
+                    </Tag>
+                  )}
+                  <Tag tone="cobalt">{q?.topic ?? "…"}</Tag>
+                </div>
+                <span className="marginalia">{q?.questionFormat === "mcq" ? "MCQ" : "CURRENT PROBLEM"}</span>
               </div>
 
               <h2 className="font-editorial tnum mt-1.5 text-[1.4rem] leading-[1.2] font-semibold tracking-[-0.02em] text-foreground [overflow-wrap:anywhere] sm:text-[1.68rem]">
@@ -215,6 +234,51 @@ export function TutorCard({
                 {session?.tutorGreeting ?? "Preparing personalized problem…"}
               </p>
             </div>
+
+            {/* Clickable A / B / C / D options (MCQ) — the Your Answer field below stays in sync */}
+            {q?.questionFormat === "mcq" && q.options && q.options.length > 0 && (
+              <div className="mt-2.5">
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t("mcqHint")}</p>
+                <div role="radiogroup" aria-label="Answer options" className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {q.options.map((opt) => {
+                    const on = optionSelected(opt, answer);
+                    const text = lang === "bn" ? opt.textBn : opt.textEn;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        data-option={opt.label}
+                        disabled={submitting}
+                        onClick={() => {
+                          setAnswer(opt.value);
+                          if (answerError) setAnswerError(null);
+                        }}
+                        className={cn(
+                          "flex min-h-11 w-full cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2 text-left text-sm transition-[border-color,background-color,box-shadow] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60",
+                          on
+                            ? "border-primary bg-cobalt-tint text-cobalt-ink shadow-[0_0_0_1px_var(--primary)]"
+                            : "border-border bg-white text-foreground hover:border-ink-2/60"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "grid size-6 shrink-0 place-items-center rounded-full border font-mono text-xs font-bold",
+                            on ? "border-primary bg-primary text-white" : "border-line-2 bg-paper text-ink-2"
+                          )}
+                        >
+                          {opt.label}
+                        </span>
+                        <span className="min-w-0 pt-0.5 leading-snug [overflow-wrap:anywhere]" lang={lang === "bn" ? "bn" : undefined}>
+                          {text}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Structured Answer + Reasoning Form */}
             <form onSubmit={submit} noValidate className="mt-3 flex flex-col gap-2.5">
@@ -230,7 +294,7 @@ export function TutorCard({
                       setAnswer(e.target.value);
                       if (answerError) setAnswerError(null);
                     }}
-                    placeholder="e.g. 2/5 or 5/6"
+                    placeholder={q?.questionFormat === "mcq" ? t("answerPlaceholderMcq") : t("answerPlaceholder")}
                     autoComplete="off"
                     spellCheck={false}
                     disabled={submitting}
@@ -249,7 +313,7 @@ export function TutorCard({
                       setReasoning(e.target.value);
                       if (reasoningError) setReasoningError(null);
                     }}
-                    placeholder="e.g. I added numerators 1+1=2 and denominators 2+3=5"
+                    placeholder={t("reasoningPlaceholder")}
                     disabled={submitting}
                   />
                 </Field>
