@@ -2,6 +2,10 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
+<p align="center">
+  <img src="web/src/assets/anko-ai-logo.jpg" alt="অঙ্ক AI (Anko AI) Logo" width="160" />
+</p>
+
 <h1 align="center">অঙ্ক AI (Anko AI)</h1>
 
 <p align="center">Bilingual (English, বাংলা &amp; Banglish) adaptive exam tutor across Madhyamik, HS Science, WBJEE &amp; NEET that remembers <em>why</em> each student got a question wrong and retires the mistake after 2 consecutive solves.</p>
@@ -10,6 +14,7 @@
   <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
   <img src="https://img.shields.io/badge/Problem%20statement-PS--03-f26a1b?style=flat-square" alt="Problem statement PS-03" />
   <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
+  <img src="https://img.shields.io/badge/Team-TensorForge-16213A?style=flat-square" alt="Team TensorForge" />
 </p>
 
 <p align="center">
@@ -169,6 +174,8 @@ Never commit `.env`. Keep `GENIFFY_API_KEY` in server code only.
 | PDF tooling | `pdf-lib` (`scripts/build-syllabi.ts`) |
 
 ## Team
+
+**Team Name:** **TensorForge**
 
 | Name | Role | GitHub |
 | --- | --- | --- |
