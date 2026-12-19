@@ -62,8 +62,8 @@ All Geniffy SDK calls live in one server-only module, [src/memory.ts](src/memory
 | --- | --- | --- |
 | **Save** | Stores each student's literal answer and own reasoning (`role: "user"`) with `saidAt` (`+05:30`), `externalId`, and deterministic `exam`, `subject`, `chapter`, and `misconception` labels — never AI guesses. Uploads shared batch syllabus notes idempotently (`batchfile:syllabus:<exam>:<subject>:<sha256>`). | [src/memory.ts](src/memory.ts) (`remember()`, `add_batch_file()`), [src/store.ts](src/store.ts) (`writeAttempt()`) |
 | **Return** | Days later (or across cold server restarts via signed `HttpOnly` cookies and disk-backed state), the student returns directly to an active trap inside their exam & subject; a **Memory Recall Active** card surfaces the exact date, days elapsed, and their own past quote. | [src/auth.ts](src/auth.ts), [src/store.ts](src/store.ts), [src/tutor.ts](src/tutor.ts) (`openTutorSession()`) |
-| **Retrieve** | Calls `briefing({ cue })` on both the student's isolated space and the shared batch space, escaping delimiters inside `<memory source="student">` and `<memory source="batch">`, plus live `context()`, `memories.list()`, and `sources.list()` in **Memory Vault** and cold-start sync. | [src/memory.ts](src/memory.ts) (`recall_with_batch()`, `inspect_student_memory()`), [src/tutor.ts](src/tutor.ts) |
-| **Continue** | Tutor openers, mistake feedback, and read-only **Ask অঙ্ক AI** replies adapt without repeating already mastered traps. Two consecutive correct answers (`2/2`) trigger `memories.correct(id, note)` asynchronously so the mistake stays in history without interrupting practice; teachers can inspect class-wide gaps or reopen a concept anytime. | [src/store.ts](src/store.ts) (`pollReading()`, `runCorrection()`), [src/tutor.ts](src/tutor.ts) (`recordStudentAttempt()`, `askStudentTutor()`, `askTeacherTutor()`) |
+| **Retrieve** | Calls `briefing({ cue })` on both the student's isolated space and the shared batch space, escaping delimiters inside `<memory source="student">` and `<memory source="batch">`, plus live `context()`, `memories.list()`, `sources.list()`, and `export()` in **Memory Vault** and cold-start sync. | [src/memory.ts](src/memory.ts) (`recall_with_batch()`, `what_do_you_remember()`), [src/tutor.ts](src/tutor.ts) (`getStudentMemoryInspection()`) |
+| **Continue** | Tutor openers, mistake feedback, and read-only **Ask অঙ্ক AI** replies adapt without repeating already mastered traps. Two consecutive correct answers (`2/2`) trigger `memories.correct(id, note)` asynchronously so the mistake stays in history without interrupting practice; teachers can inspect class-wide gaps or reopen a concept anytime. | [src/store.ts](src/store.ts) (`pollReading()`, `runCorrection()`), [src/tutor.ts](src/tutor.ts) (`submitAttempt()`, `askTutor()`, `askTeacherTutor()`) |
 
 - **Spaces:** One isolated Geniffy space per student (`student_<id>`) for the 15-student cohort plus one shared syllabus space (`batch_madhyamik_2026`); never mixed across students, exams, or subjects.
 - **Data:** 100% synthetic student records (`15` seeded profiles via [src/seed.ts](src/seed.ts), with `arjun` starting cleanly at `0` attempts); transparent **Memory Vault** inspection & correction (`POST /api/memory/correct`); atomic **Forget Me** deletion via `client.forgetSpace("student_<id>")` (`DELETE /api/memory/me`) that never touches the batch space.
@@ -117,6 +117,8 @@ flowchart LR
 ├── .env.example                 # required & optional environment variable placeholders
 ├── .gitignore                   # ignores .env, data/cohort_state.json, node_modules, dist
 ├── package.json                 # Bun scripts & backend dependencies
+├── docs/
+│   └── slides.pdf               # Buildathon 2026 final presentation deck (7 slides)
 ├── data/
 │   ├── madhyamik_math_syllabus.md
 │   ├── anko_multi_exam_syllabus.md
