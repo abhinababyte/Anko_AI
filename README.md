@@ -31,9 +31,9 @@
 
 | | |
 | --- | --- |
-| Video (3 minutes) | https://youtu.be/HtKgNoy3PuE |
+| Demo Video | https://youtu.be/HtKgNoy3PuE |
 | Live app | https://ankoai.hillshield.in |
-| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
+| PPT | [docs/slides.pdf](docs/slides.pdf) |
 | Problem statement | PS-03 · Adaptive Tutoring from Past Mistakes ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
 ## The problem
