@@ -33,7 +33,7 @@
 | --- | --- |
 | Video (3 minutes) | https://youtu.be/HtKgNoy3PuE |
 | Live app | https://ankoai.hillshield.in |
-| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) *(add exported presentation PDF before final submission)* |
+| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
 | Problem statement | PS-03 · Adaptive Tutoring from Past Mistakes ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
 ## The problem
@@ -186,7 +186,7 @@ Never commit `.env`. Keep `GENIFFY_API_KEY` in server code only.
 
 - [x] The demo shows save, return, retrieve and continue
 - [x] Geniffy is used in the core flow, with links to the files above
-- [ ] The 3-minute video and the slides (`docs/slides.pdf`) are linked
+- [x] The 3-minute video and the slides (`docs/slides.pdf`) are linked
 - [x] `.env.example` is included and no keys are committed
 - [ ] The developer feedback form is submitted
 
