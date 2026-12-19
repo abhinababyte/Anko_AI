@@ -31,8 +31,8 @@
 
 | | |
 | --- | --- |
-| Video (3 minutes) | `<Add 3-minute demo video link>` |
-| Live app | `<Add live app URL or run locally / via Docker below>` |
+| Video (3 minutes) | https://youtu.be/HtKgNoy3PuE |
+| Live app | https://ankoai.hillshield.in |
 | Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) *(add exported presentation PDF before final submission)* |
 | Problem statement | PS-03 · Adaptive Tutoring from Past Mistakes ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
