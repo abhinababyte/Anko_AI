@@ -6,7 +6,6 @@ import { ErrorBanner } from "@/components/bits";
 import { BrandLockup } from "@/components/brand";
 import { Field, TextInput } from "@/components/field-controls";
 
-import { TiltCard } from "@/components/tilt-card";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { EXAM_ORDER, examName, subjectName, subjectsOf } from "@/lib/curriculum";
@@ -372,7 +371,7 @@ export function LoginPage() {
                       disabled={busy}
                     />
                   </Field>
-                  <Button type="submit" className="h-9.5 w-full" disabled={busy}>
+                  <Button type="submit" className="h-9.5 w-full active:scale-100" disabled={busy}>
                     {pendingId && pendingId === resolveStudentInput(studentInput, students) ? (
                       <>
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -450,7 +449,7 @@ export function LoginPage() {
                                 type="button"
                                 disabled={busy}
                                 onClick={() => void executeLogin(s.id, "student")}
-                                className="flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-border bg-white px-2.5 py-1 text-left transition-colors hover:border-ink-2 active:scale-[0.98] disabled:opacity-50"
+                                className="flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-[8px] border border-border bg-white px-2.5 py-1 text-left transition-colors hover:border-ink-2 active:bg-paper-2/70 disabled:opacity-50"
                               >
                                 <span className="truncate text-xs font-semibold text-foreground">{s.name}</span>
                                 {pendingId === s.id ? (
@@ -528,7 +527,7 @@ export function LoginPage() {
                       disabled={busy}
                     />
                   </Field>
-                  <Button type="submit" className="h-9.5 w-full" disabled={busy}>
+                  <Button type="submit" className="h-9.5 w-full active:scale-100" disabled={busy}>
                     {pendingId === teacherInput.trim().toLowerCase() && teacherInput.trim() ? (
                       <>
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -547,12 +546,13 @@ export function LoginPage() {
                   <span className="text-xs font-bold text-ink-2">{t("teacherProfilesTitle")}</span>
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {teachers.map((tp) => (
-                      <TiltCard key={tp.id} maxTilt={2.4} scale={1.01} disabled={busy} className="rounded-[9px]">
+                        // never moves on hover or press: a button that shifts under the cursor loses the click
                         <button
+                          key={tp.id}
                           type="button"
                           disabled={busy}
                           onClick={() => void executeLogin(tp.id, "teacher")}
-                          className="flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] border-border border-l-primary/40 bg-paper px-3 text-left transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-l-primary hover:bg-white active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
+                          className="flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] border-border border-l-primary/40 bg-paper px-3 text-left transition-[border-color,background-color,box-shadow] duration-200 hover:border-l-primary hover:bg-white hover:shadow-[0_6px_16px_-8px_rgba(18,26,43,0.14)] active:bg-paper-2/70 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
                         >
                           <span className="min-w-0">
                             <span className="flex items-center gap-1.5">
@@ -565,7 +565,6 @@ export function LoginPage() {
                           </span>
                           {pendingId === tp.id && <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />}
                         </button>
-                      </TiltCard>
                     ))}
                   </div>
                 </div>
@@ -691,13 +690,13 @@ function StudentChip({
       : fill(t(traps === 1 ? "tileTrapOne" : "tileTraps"), { n: traps, note: t(student.language === "bn" ? "tileBengali" : "tileRecall") });
 
   return (
-    <TiltCard maxTilt={2.4} scale={1.01} disabled={disabled} className="rounded-[9px]">
+      // never moves on hover or press: a button that shifts under the cursor loses the click
       <button
         type="button"
         onClick={onSelect}
         disabled={disabled}
         className={cn(
-          "flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] px-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-8px_rgba(18,26,43,0.14)] active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60",
+          "flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] px-3 text-left transition-[border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-[0_6px_16px_-8px_rgba(18,26,43,0.14)] active:bg-paper-2/70 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60",
           isFresh
             ? "border-teal-line border-l-primary bg-cobalt-tint/55 hover:border-primary"
             : "border-border border-l-primary/40 bg-paper hover:border-line-2 hover:border-l-primary hover:bg-white"
@@ -720,6 +719,5 @@ function StudentChip({
         </span>
         {loading && <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />}
       </button>
-    </TiltCard>
   );
 }
