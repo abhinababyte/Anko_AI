@@ -18,7 +18,7 @@ export function BrandLockup({
 }) {
   const lg = size === "lg";
   return (
-    <div className={cn("flex shrink-0 items-center", lg ? "gap-2.5" : "gap-2")} aria-label="অঙ্ক AI" role="img">
+    <div className={cn("brand-lockup flex shrink-0 items-center", lg ? "gap-2.5" : "gap-2")} aria-label="অঙ্ক AI" role="img">
       <img
         src={markUrl}
         alt=""

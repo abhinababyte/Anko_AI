@@ -9,7 +9,7 @@ const toneClass: Record<Tone, string> = {
   neutral: "bg-paper-2 text-ink-2 border border-border",
   ok: "bg-emerald-tint text-emerald border border-emerald-line",
   warn: "bg-amber-tint text-terra border border-amber-line",
-  err: "bg-[#FEE2E2] text-destructive border border-[#FECACA]",
+  err: "bg-danger-tint text-destructive border border-danger-line",
   active: "bg-amber-tint text-terra border border-amber-line",
   mastered: "bg-emerald-tint text-emerald border border-emerald-line",
   flight: "bg-amber-tint text-terra border border-amber-line",
@@ -25,9 +25,26 @@ export function Tag({ tone = "neutral", children, className }: { tone?: Tone; ch
   );
 }
 
+/** The server's stand-ins for missing reasoning (src/tutor.ts): not the student's words, so never quoted or highlighted. */
+const NOT_A_QUOTE = new Set(["(no reasoning typed)", "(no reasoning given)", "(reconstructed from Geniffy)", "(from Geniffy)", "(reasoning not stored locally — see Geniffy memory)"]);
+
+/**
+ * A student's own words, verbatim. `mistake` adds the amber highlighter stroke. Bengali script has no
+ * italic, so a quote containing it stays upright in either app language.
+ */
+export function StudentQuote({ text, mistake = true, className }: { text: string; mistake?: boolean; className?: string }) {
+  if (NOT_A_QUOTE.has(text)) return <span className={className}>{text}</span>;
+  const bengali = /[\u0980-\u09FF]/.test(text);
+  return (
+    <span lang={bengali ? "bn" : undefined} className={cn("[overflow-wrap:anywhere]", !bengali && "italic", className)}>
+      <span className={cn(mistake && "mistake-wash")}>“{text}”</span>
+    </span>
+  );
+}
+
 /** Topbar status indicator with a semantic dot. */
 export function StatusPill({ tone, children, title }: { tone: "ok" | "warn" | "neutral" | "err"; children: ReactNode; title?: string }) {
-  const dot = { ok: "bg-primary", warn: "bg-amber", neutral: "bg-faint", err: "bg-destructive" }[tone];
+  const dot = { ok: "bg-emerald", warn: "bg-amber-fill", neutral: "bg-faint", err: "bg-destructive" }[tone];
   return (
     <span title={title} className="inline-flex h-7 items-center gap-1.5 rounded-[7px] border border-border bg-white px-2.5 text-[0.72rem] font-semibold whitespace-nowrap text-ink-2">
       <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", dot)} />
@@ -67,9 +84,9 @@ export function ItemCard({
   className?: string;
 }) {
   const borderColor = {
-    terra: "border-amber-line bg-[#FEF8EC]",
-    amber: "border-amber-line bg-[#FEF8EC]",
-    emerald: "border-emerald-line bg-[#E6F3F2]/55",
+    terra: "border-amber-line bg-amber-tint",
+    amber: "border-amber-line bg-amber-tint",
+    emerald: "border-emerald-line bg-emerald-tint/55",
     line: "border-border bg-white",
   }[accent];
 
@@ -106,14 +123,14 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className={cn("flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-sm font-semibold text-destructive", className)}
+      className={cn("flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-danger-line bg-danger-tint px-4 py-2.5 text-sm font-semibold text-destructive", className)}
     >
       <span className="flex min-w-0 flex-1 items-center gap-2">
         <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
         <span className="[overflow-wrap:anywhere]">{message}</span>
       </span>
       {onRetry && (
-        <Button type="button" variant="outline" size="sm" onClick={onRetry} className="border-[#FECACA] bg-white text-destructive hover:bg-white/90">
+        <Button type="button" variant="outline" size="sm" onClick={onRetry} className="border-danger-line bg-white text-destructive hover:bg-white/90">
           <RotateCcw className="size-3.5" aria-hidden="true" />
           {retryLabel}
         </Button>

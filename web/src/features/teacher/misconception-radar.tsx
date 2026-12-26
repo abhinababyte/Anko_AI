@@ -1,9 +1,11 @@
 import { Check, RefreshCw, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
-import { Empty, ErrorBanner, SectionTitle, Tag } from "@/components/bits";
+import { Empty, ErrorBanner, SectionTitle, StudentQuote, Tag } from "@/components/bits";
+import { ConfidentSlipPill } from "@/components/journey-timeline";
 import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
+import { fill } from "@/lib/humanize";
 import type { RankedMisconception, TeacherOverview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
@@ -68,18 +70,18 @@ export function MisconceptionRadar({
   return (
     <section className="min-w-0 rounded-[14px] border border-border bg-white p-5 shadow-[var(--shadow-card)] sm:p-6">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="marginalia">01 / COHORT MISCONCEPTIONS</span>
-        <span className="tnum font-mono text-[0.68rem] text-muted-foreground">Click any bar or student initials</span>
+        <span className="marginalia">{t("radarEyebrow")}</span>
+        <span className="tnum font-mono text-[0.68rem] text-muted-foreground">{t("radarHint")}</span>
       </div>
       <SectionTitle title={t("teacherBatchTitle")} subtitle={t("teacherBatchSubtitle")}>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" size="sm" className="h-9 bg-white" onClick={onRefresh} disabled={loading}>
             <RotateCcw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
-            Refresh
+            {t("radarRefresh")}
           </Button>
           <Button type="button" size="sm" className="h-9" onClick={onSync} disabled={syncing}>
             <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} aria-hidden="true" />
-            Sync Cohort
+            {t("radarSync")}
           </Button>
         </div>
       </SectionTitle>
@@ -94,26 +96,26 @@ export function MisconceptionRadar({
 
       {/* Interactive Stacked Misconception Bars with Clickable Student Initials */}
       {ranked.length > 0 && (
-        <div className="mt-5 rounded-[12px] border border-border bg-paper-2/50 p-4" aria-label="Misconception breakdown bars">
+        <div className="mt-5 rounded-[12px] border border-border bg-paper-2/50 p-4" aria-label={t("radarBars")}>
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-foreground">Interactive Breakdown</span>
+              <span className="text-xs font-bold text-foreground">{t("radarBreakdown")}</span>
               {filter !== "all" && (
                 <button
                   type="button"
                   onClick={() => onFilterChange("all")}
                   className="cursor-pointer rounded-[6px] border border-border bg-white px-2 py-0.5 text-[0.7rem] font-semibold text-primary hover:border-primary active:scale-[0.98]"
                 >
-                  Show all ({ranked.length})
+                  {fill(t("radarShowAll"), { n: ranked.length })}
                 </button>
               )}
             </div>
             <div className="flex items-center gap-3 text-[0.7rem] font-medium text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-[2px] bg-amber" aria-hidden="true" /> Active
+                <span className="size-2 rounded-[2px] bg-amber-fill" aria-hidden="true" /> {t("radarActive")}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-[2px] bg-primary" aria-hidden="true" /> Mastered
+                <span className="size-2 rounded-[2px] bg-emerald" aria-hidden="true" /> {t("radarMastered")}
               </span>
             </div>
           </div>
@@ -131,7 +133,7 @@ export function MisconceptionRadar({
                   key={id}
                   className={cn(
                     "rounded-[10px] border p-3 transition-colors",
-                    selected ? "border-primary bg-white shadow-[0_1px_3px_rgb(20_23_26/0.06)]" : "border-border bg-background/85 hover:border-line-2 hover:bg-white"
+                    selected ? "border-primary bg-white shadow-[0_1px_3px_rgb(18_26_43/0.06)]" : "border-border bg-background/85 hover:border-line-2 hover:bg-white"
                   )}
                 >
                   <button
@@ -141,11 +143,11 @@ export function MisconceptionRadar({
                     className="grid w-full cursor-pointer grid-cols-1 items-center gap-2.5 text-left sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1.25fr)_auto]"
                   >
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="tnum shrink-0 font-mono text-xs font-bold text-faint">0{rankIndex.get(id)}</span>
+                      <span className="tnum shrink-0 font-mono text-xs font-bold text-faint">{String(rankIndex.get(id) ?? 0).padStart(2, "0")}</span>
                       <div className="min-w-0">
                         <div className="truncate text-xs font-bold text-foreground">{title}</div>
                         <div className="truncate text-[0.68rem] text-muted-foreground">
-                          {r.misconception.topic}
+                          {lang === "bn" ? r.misconception.topicBn : r.misconception.topic}
                           {r.misconception.chapterTitleEn &&
                             ` · ${lang === "bn" ? r.misconception.chapterTitleBn ?? r.misconception.chapterTitleEn : r.misconception.chapterTitleEn}`}
                         </div>
@@ -158,15 +160,15 @@ export function MisconceptionRadar({
                         initial={{ width: 0 }}
                         animate={{ width: `${activePct}%` }}
                         transition={{ duration: 0.4, ease: EASE }}
-                        className="h-full bg-amber"
-                        title={`${r.activeStudents.length} active`}
+                        className="h-full bg-amber-fill"
+                        title={fill(t("radarNActive"), { n: r.activeStudents.length })}
                       />
                       <motion.div
                         initial={{ width: 0 }}
                         animate={{ width: `${masteredPct}%` }}
                         transition={{ duration: 0.4, delay: 0.05, ease: EASE }}
-                        className="h-full bg-primary"
-                        title={`${r.masteredStudents.length} mastered`}
+                        className="h-full bg-emerald"
+                        title={fill(t("radarNMastered"), { n: r.masteredStudents.length })}
                       />
                     </div>
 
@@ -175,7 +177,7 @@ export function MisconceptionRadar({
                         {r.activeStudents.length}/{totalStudents}
                       </span>
                       <span className="text-muted-foreground">·</span>
-                      <span className="font-semibold text-primary">{r.masteredStudents.length} retired</span>
+                      <span className="font-semibold text-emerald">{fill(t("radarRetired"), { n: r.masteredStudents.length })}</span>
                     </div>
                   </button>
 
@@ -189,7 +191,7 @@ export function MisconceptionRadar({
                             key={st.id}
                             type="button"
                             onClick={() => onSelectStudent(st.id)}
-                            title={`${st.name} (${st.wrongCount}× missed)`}
+                            title={fill(t("radarMissed"), { name: st.name, n: st.wrongCount })}
                             className={cn(
                               "inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-[0.68rem] font-semibold transition-all active:scale-[0.97]",
                               isPicked
@@ -209,12 +211,12 @@ export function MisconceptionRadar({
                             key={st.id}
                             type="button"
                             onClick={() => onSelectStudent(st.id)}
-                            title={`${st.name} (mastered)`}
+                            title={fill(t("radarStudentMastered"), { name: st.name })}
                             className={cn(
                               "inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-[0.68rem] font-semibold transition-all active:scale-[0.97]",
                               isPicked
-                                ? "border-primary bg-cobalt-tint text-primary ring-1 ring-primary"
-                                : "border-teal-line bg-cobalt-tint/55 text-primary hover:border-primary hover:bg-cobalt-tint"
+                                ? "border-emerald bg-emerald-tint text-emerald ring-1 ring-emerald"
+                                : "border-emerald-line bg-emerald-tint/55 text-emerald hover:border-emerald hover:bg-emerald-tint"
                             )}
                           >
                             <span className="font-mono font-bold">{initials(st.name)}</span>
@@ -233,9 +235,9 @@ export function MisconceptionRadar({
 
       {/* Strictly Light Filter Controls */}
       {ranked.length > 0 && (
-        <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Filter by misconception">
+        <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label={t("radarFilter")}>
           {[
-            { id: "all", label: lang === "bn" ? "সব ধারণা" : "All Concepts" },
+            { id: "all", label: t("radarAll") },
             ...ranked.map((r) => ({
               id: r.misconception.id,
               label: `${lang === "bn" ? r.misconception.topicBn : r.misconception.topic} (${r.activeStudents.length})`,
@@ -272,7 +274,7 @@ export function MisconceptionRadar({
             <Skeleton className="h-32 w-full rounded-[12px]" />
           </div>
         )}
-        {overview && rows.length === 0 && <Empty>No batch misconceptions match this filter.</Empty>}
+        {overview && rows.length === 0 && <Empty>{t("radarEmpty")}</Empty>}
 
         <AnimatePresence initial={false}>
           {rows.map((row) => (
@@ -291,9 +293,10 @@ export function MisconceptionRadar({
                   {lang === "bn" ? row.misconception.titleBn : row.misconception.titleEn}
                 </strong>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {row.masteredStudents.length > 0 && <Tag tone="mastered">{row.masteredStudents.length} mastered</Tag>}
+                  <ConfidentSlipPill count={row.confidentBlindSpots} />
+                  {row.masteredStudents.length > 0 && <Tag tone="mastered">{fill(t("radarNMastered"), { n: row.masteredStudents.length })}</Tag>}
                   <Tag tone="active">
-                    {row.activeStudents.length} active · {row.totalWrongAttempts} wrong
+                    {fill(t("radarNActive"), { n: row.activeStudents.length })} · {fill(t("radarNWrong"), { n: row.totalWrongAttempts })}
                   </Tag>
                 </div>
               </div>
@@ -319,9 +322,10 @@ export function MisconceptionRadar({
                       <strong className="tnum text-foreground">
                         {st.name} · <span className="font-mono text-terra">{st.wrongCount}×</span>
                       </strong>
-                      <span className="text-muted-foreground italic [overflow-wrap:anywhere]">“{st.lastReasoning}”</span>
+                      <StudentQuote text={st.lastReasoning} className="text-muted-foreground" />
+                      <ConfidentSlipPill count={st.confidentBlindSpots} className="my-0.5" />
                       <span className="text-[0.68rem] font-semibold text-faint">
-                        {st.reasoningStyle === "banglish" ? "Banglish" : st.reasoningStyle === "bn" ? "বাংলা" : "English"}
+                        {t(st.reasoningStyle === "banglish" ? "styleBanglish" : st.reasoningStyle === "bn" ? "styleBn" : "styleEn")}
                       </span>
                     </button>
                   );
@@ -337,17 +341,17 @@ export function MisconceptionRadar({
                       aria-pressed={selected}
                       className={cn(
                         "tnum card-lift inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-[9px] border bg-emerald-tint px-3 py-1.5 text-left text-xs font-semibold text-emerald",
-                        selected ? "border-primary ring-2 ring-primary/25" : "border-emerald-line hover:border-primary"
+                        selected ? "border-emerald ring-2 ring-emerald/25" : "border-emerald-line hover:border-emerald"
                       )}
                     >
                       <Check className="size-3.5 shrink-0" aria-hidden="true" />
-                      {st.name} ({st.masteredDate || "mastered"})
+                      {st.name} ({st.masteredDate || t("radarMastered")})
                     </button>
                   );
                 })}
               </div>
 
-              {row.syllabusLine && <p className="border-t border-border pt-2 text-xs text-muted-foreground">Syllabus rule: {row.syllabusLine}</p>}
+              {row.syllabusLine && <p className="border-t border-border pt-2 text-xs text-muted-foreground">{t("radarRule")}: {(lang === "bn" && row.syllabusLineBn) || row.syllabusLine}</p>}
             </motion.article>
           ))}
         </AnimatePresence>

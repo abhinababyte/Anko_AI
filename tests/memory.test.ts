@@ -429,6 +429,60 @@ await test("3. disk persistence, atomic write, reconciler, recovery from deleted
   await fresh.stop();
 });
 
+await test("3b. cold start: restart + reconstructStudentFromGeniffy keep state intact and never corrupt cohort_state.json", async () => {
+  const REAL_STATE = "data/cohort_state.json";
+  const realBefore = existsSync(REAL_STATE) ? readFileSync(REAL_STATE, "utf8") : null;
+  const file = stateFile("t3b");
+  const fake = new FakeMemory();
+  const first = new CohortStore({ file, memory: fake, reconcileIntervalMs: 60_000, waitMs: 1 });
+  await first.load();
+  const wrong = await first.recordAttempt("arjun", gradeAttempt("frac_1", "2/5", "I added tops and bottoms: 1+1 and 2+3")!);
+  await drain(first);
+  await first.recordAttempt("arjun", gradeAttempt("frac_2", "5/12", "LCM of 4 and 6 is 12")!);
+  await first.recordAttempt("arjun", gradeAttempt("frac_3", "13/15", "LCM of 3 and 5 is 15")!);
+  await first.recordAttempt("rohan", gradeAttempt("frac_1", "2/5", "added both")!);
+  await drain(first);
+  await first.stop();
+  const saved = readFileSync(file, "utf8");
+  const before = JSON.parse(saved).students;
+  assert.equal(before.arjun.misconceptions.adding_denominators.status, "mastered");
+
+  // restart: same students, and only reading them does not rewrite the file
+  const second = new CohortStore({ file, memory: fake, reconcileIntervalMs: 60_000, waitMs: 1 });
+  await second.load();
+  assert.equal(second.loadedFromEmptyDisk, false);
+  assert.deepEqual(await second.ensureStudent("arjun"), before.arjun);
+  assert.deepEqual(await second.ensureStudent("rohan"), before.rohan);
+  await second.flush();
+  assert.equal(readFileSync(file, "utf8"), saved, "a plain restart leaves the file as it was");
+
+  // rebuild from Geniffy on top of the restored state, twice: literal words and mastery survive
+  for (let i = 0; i < 2; i++) {
+    const rebuilt = await second.reconstructStudentFromGeniffy("arjun");
+    await second.flush();
+    assert.equal(rebuilt.attempts.length, 3, "no lost or duplicated attempts");
+    const a = rebuilt.attempts.find((x) => x.id === wrong.attempt.id)!;
+    assert.deepEqual([a.answer, a.reasoning, a.memoryStatus], ["2/5", "I added tops and bottoms: 1+1 and 2+3", "corrected"]);
+    const m = rebuilt.misconceptions.adding_denominators!;
+    assert.deepEqual([m.status, m.streak], ["mastered", before.arjun.misconceptions.adding_denominators.streak]);
+    const disk = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(disk.students.arjun, JSON.parse(JSON.stringify(rebuilt)), "disk matches the rebuilt student");
+    assert.deepEqual(disk.students.rohan, before.rohan, "other students untouched");
+  }
+
+  // Geniffy down in the middle of a rebuild: it rejects, and the good file stays
+  const good = readFileSync(file, "utf8");
+  fake.list_all_sources = async () => {
+    throw new Error("geniffy down");
+  };
+  await assert.rejects(second.reconstructStudentFromGeniffy("arjun"), /geniffy down/);
+  await second.flush();
+  assert.equal(readFileSync(file, "utf8"), good);
+  assert.deepEqual(readdirSync(join(tmpRoot, "t3b")), ["cohort_state.json"], "no temp files left");
+  await second.stop();
+  assert.equal(existsSync(REAL_STATE) ? readFileSync(REAL_STATE, "utf8") : null, realBefore, "the repo's own cohort_state.json is not used");
+});
+
 // ---------------------------------------------------------------------------
 // Test 4: Live Geniffy Roundtrip (runs when GENIFFY_API_KEY is set)
 // ---------------------------------------------------------------------------

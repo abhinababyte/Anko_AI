@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import markUrl from "@/assets/anko-ai-mark.png";
 import { ErrorBanner } from "@/components/bits";
+import { VoiceMicButton, joinSpoken } from "@/components/voice-mic-button";
 import { Button } from "@/components/ui/button";
 import { postJson } from "@/lib/api";
 import { chapterTitle, examName, subjectName } from "@/lib/curriculum";
@@ -211,7 +212,7 @@ export function AskChatbotWidget({
                 close();
               }
             }}
-            className="fixed right-4 bottom-[4.75rem] z-40 flex max-h-[min(640px,calc(100dvh-6.5rem))] w-[min(420px,calc(100vw-2rem))] origin-bottom-right flex-col overflow-hidden rounded-[16px] border border-line-2 bg-white shadow-[var(--shadow-float)] sm:right-6 sm:bottom-[5.5rem]"
+            className="fixed right-4 bottom-[4.75rem] z-40 flex max-h-[min(640px,calc(100dvh-6.5rem))] w-[min(420px,calc(100vw-2rem))] origin-bottom-right flex-col overflow-hidden rounded-[16px] border border-line-2 bg-white shadow-[var(--shadow-float)] sm:right-6 sm:bottom-[5.5rem] lg:w-[300px] xl:w-[340px]"
           >
             {/* Header */}
             <div className="flex items-start gap-2.5 border-b border-border bg-background/80 px-3.5 py-2.5">
@@ -301,7 +302,7 @@ export function AskChatbotWidget({
                     placeholder={mode === "student" ? t("askPlaceholder") : t("askBotPlaceholderTeacher")}
                     disabled={busy}
                     className={cn(
-                      "h-9 w-full rounded-[9px] border bg-background px-3 text-[0.84rem] outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-[3px] focus:ring-primary/20",
+                      "h-9 w-full rounded-[9px] border bg-background px-3 text-[0.84rem] outline-none transition-[border-color,box-shadow] focus:border-ring focus:ring-[3px] focus:ring-ring/20",
                       fieldError ? "border-destructive" : "border-line-2"
                     )}
                   />
@@ -311,9 +312,17 @@ export function AskChatbotWidget({
                     </p>
                   )}
                 </div>
+                <VoiceMicButton
+                  compact
+                  langMode={lang}
+                  disabled={busy}
+                  onTranscript={(text) => {
+                    setInput(joinSpoken(input, text, MAX_CHARS));
+                    if (fieldError) setFieldError(null);
+                  }}
+                />
                 <Button type="submit" size="sm" className="h-9 shrink-0 px-3" disabled={busy} aria-label={t("askBotSend")}>
                   {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : <Send className="size-3.5" aria-hidden="true" />}
-                  <span className="hidden sm:inline">{t("askBotSend")}</span>
                 </Button>
               </form>
 
@@ -352,16 +361,17 @@ export function AskChatbotWidget({
         onClick={() => (open ? close() : setOpen(true))}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
+        aria-label={t("askBotLabel")}
         data-testid="ask-chatbot-launcher"
         className={cn(
-          "fixed right-4 bottom-4 z-40 inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border py-1.5 pr-4 pl-2 text-sm font-bold shadow-[var(--shadow-float)] transition-[background-color,border-color,transform] duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:right-6 sm:bottom-6",
+          "fixed right-4 bottom-4 z-40 inline-flex size-12 cursor-pointer items-center justify-center gap-2 rounded-full border text-sm lg:w-auto lg:py-1.5 lg:pr-4 lg:pl-2 font-bold shadow-[var(--shadow-float)] transition-[background-color,border-color,transform] duration-200 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:right-6 sm:bottom-6",
           open ? "border-primary bg-primary text-white" : "border-teal-line bg-white text-foreground hover:border-primary"
         )}
       >
         <span className={cn("grid size-9 place-items-center rounded-full", open ? "bg-white" : "bg-cobalt-tint")}>
           <img src={markUrl} alt="" width={47} height={35} className="h-5 w-auto select-none" draggable={false} />
         </span>
-        <span className="whitespace-nowrap">
+        <span className="hidden whitespace-nowrap lg:inline">
           Ask <span lang="bn" className="font-bengali">অঙ্ক</span> AI
         </span>
       </button>

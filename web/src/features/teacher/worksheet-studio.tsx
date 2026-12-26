@@ -3,7 +3,9 @@ import { ErrorBanner, Tag } from "@/components/bits";
 import { Segmented } from "@/components/segmented";
 import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
+import { classScope } from "@/lib/curriculum";
 import type { Lang, Worksheet } from "@/lib/types";
+import { useApp } from "@/state/app-state";
 
 export function WorksheetStudio({
   worksheet: ws,
@@ -20,6 +22,7 @@ export function WorksheetStudio({
   wsLang: Lang;
   setWsLang: (l: Lang) => void;
 }) {
+  const { t } = useApp();
   const print = () => {
     document.body.classList.add("print-worksheet");
     const done = () => {
@@ -69,18 +72,18 @@ export function WorksheetStudio({
       };
 
   return (
-    <section id="worksheetCard" className="mt-6 rounded-[16px] border border-line-2 bg-paper-2 p-5 sm:p-6">
+    <section id="worksheetCard">
       <div className="worksheet-actions flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-[1_1_280px]">
-          <h2 className="font-editorial text-xl font-semibold tracking-[-0.015em]">Remedial Worksheet Studio</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Top active batch misconceptions · worked trap-vs-correct example · 2 practice items each · answer key last.
+          <h3 className="font-editorial text-lg font-semibold tracking-[-0.01em]">{t("wsHeading")}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
+            {t("wsSubtitle")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented<Lang>
             size="sm"
-            label="Worksheet language"
+            label={t("wsLangLabel")}
             value={wsLang}
             onChange={setWsLang}
             options={[
@@ -90,16 +93,16 @@ export function WorksheetStudio({
           />
           <Button type="button" variant="outline" size="sm" className="min-h-9 bg-white" onClick={print} disabled={!ws}>
             <Printer aria-hidden="true" />
-            Print Worksheet
+            {t("wsPrint")}
           </Button>
           <Button type="button" variant="outline" size="sm" className="min-h-9 bg-white" onClick={download} disabled={!ws}>
             <Download aria-hidden="true" />
-            Download (.md)
+            {t("wsDownload")}
           </Button>
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={onRetry} className="mt-4" />}
+      {error && <ErrorBanner message={error} onRetry={onRetry} retryLabel={t("retryBtn")} className="mt-4" />}
 
       <div className="worksheet-stage mt-4 rounded-[12px] border border-line-2 bg-paper/75 p-2 sm:p-6">
         <article
@@ -114,23 +117,23 @@ export function WorksheetStudio({
               <Skeleton className="h-24 w-full" />
             </div>
           ) : !ws ? (
-            <p className="text-muted-foreground">Worksheet unavailable.</p>
+            <p className="text-muted-foreground">{t("wsUnavailable")}</p>
           ) : (
             <>
               <h1>{ws.title}</h1>
               <p className="tnum font-mono text-xs text-muted-foreground">
-                {ws.batchId} · {ws.date}
+                {ws.batchLabel} · {ws.date}
               </p>
               {ws.subjectSyllabus && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <Tag tone="cobalt">{ws.subjectSyllabus.classScope}</Tag>
+                  <Tag tone="cobalt">{classScope(ws.scope?.examId, ws.language) || ws.subjectSyllabus.classScope}</Tag>
                   <Tag tone="neutral" className="max-w-full truncate">
                     {ws.subjectSyllabus.sourcePaperLabel.split(" · ")[0]}
                   </Tag>
                 </div>
               )}
               <p className="mt-3 text-ink-2 italic">{ws.instructions}</p>
-              {ws.sections.length === 0 && <p className="mt-3 text-muted-foreground">No active misconceptions — nothing to remediate.</p>}
+              {ws.sections.length === 0 && <p className="mt-3 text-muted-foreground">{t("wsNothing")}</p>}
               {ws.sections.map((s, i) => (
                 <section key={s.misconceptionId} className="ws-section">
                   <h2 className="font-editorial mt-7 mb-1 border-b-[1.5px] border-foreground pb-1.5 text-[1.15rem] font-semibold">
@@ -161,7 +164,7 @@ export function WorksheetStudio({
                         {L.trap}: {s.workedExample.trapAnswer} — “{s.workedExample.trapReasoning}”
                       </span>
                     </p>
-                    <p className="ws-correct flex items-center gap-1.5 font-semibold text-primary">
+                    <p className="ws-correct flex items-center gap-1.5 font-semibold text-emerald">
                       <Check className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>
                         {L.correct}: {s.workedExample.correctAnswer} — {s.workedExample.correctMethod}

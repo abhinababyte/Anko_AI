@@ -106,6 +106,9 @@ export interface StudentRecord {
   attempts: AttemptRecord[];
 }
 
+/** How sure the student said they were before submitting. Always optional. */
+export type Confidence = "sure" | "unsure";
+
 export interface AttemptRecord {
   id: string;
   date: string;
@@ -115,6 +118,7 @@ export interface AttemptRecord {
   studentAnswer: string;
   reasoning: string;
   correct: boolean;
+  confidence?: Confidence;
   diagnosedMisconceptionId: string | null;
   masteryAction?: "flagged" | "progress" | "retired_mastered" | "general_correct";
   geniffySourceId?: string;

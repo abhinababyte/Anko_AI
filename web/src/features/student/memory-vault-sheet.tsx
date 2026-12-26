@@ -3,8 +3,11 @@ import { Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { Tabs } from "radix-ui";
 import { Drawer } from "vaul";
 import { Empty, ErrorBanner, ItemCard, Tag } from "@/components/bits";
+import { JourneyTimeline } from "@/components/journey-timeline";
+import { MemoryText } from "@/components/memory-text";
 import { Skeleton } from "@/components/skeleton";
 import {
   AlertDialog,
@@ -20,15 +23,33 @@ import {
 import { Button } from "@/components/ui/button";
 import { ApiError, api } from "@/lib/api";
 import { errorMessage, shortDate, useMediaQuery } from "@/lib/helpers";
-import type { CorrectResponse, InspectedMemory, Inspection, UiMisconception } from "@/lib/types";
+import { fill, humanizeMemory, trapTitle } from "@/lib/humanize";
+import type { I18nKey } from "@/lib/i18n";
+import type { CorrectResponse, GeniffyStatus, InspectedMemory, Inspection, UiMisconception } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
+import { MemoryQuery } from "./memory-query";
+
+/** Geniffy's extraction states; "waiting" is its word for not started yet. Anything else is shown as sent. */
+const SOURCE_STATUS: Record<string, I18nKey> = {
+  learned: "vaultStatusLearned",
+  reading: "vaultStatusReading",
+  waiting: "vaultStatusPending",
+  pending: "vaultStatusPending",
+  failed: "vaultStatusFailed",
+};
 
 const ENGINE: Record<string, string> = {
   gemini: "Adaptive Tutor (Gemini)",
   openai: "Adaptive Tutor (OpenAI)",
   "adaptive-local": "Smart Bilingual Engine (EN / বাংলা)",
 };
+
+const TABS = [
+  { id: "memories", label: "vaultTabMemories" },
+  { id: "journey", label: "vaultTabJourney" },
+  { id: "ask", label: "vaultTabAsk" },
+] as const satisfies ReadonlyArray<{ id: string; label: I18nKey }>;
 
 type Note = { kind: "ok" | "warn" | "err"; text: string } | null;
 
@@ -45,11 +66,20 @@ export function MemoryVaultSheet({
   onForget: () => Promise<void>;
   forgetting: boolean;
 }) {
-  const { setGeniffy, llmMode } = useApp();
+  const { setGeniffy, llmMode, t, lang, bootstrap } = useApp();
+  /** Sources are titled by code ("Attempt on quad_2"), so the fixed part is translated and the id is named. */
+  const sourceTitle = (title: string) => {
+    const [, kind, id] = /^(Attempt on|Mastered|Teacher observation:)\s+(\S+)$/.exec(title) ?? [];
+    if (!kind || !id) return humanizeMemory(title, bootstrap, lang);
+    const key = kind === "Attempt on" ? "vaultTitleAttempt" : kind === "Mastered" ? "vaultTitleMastered" : "vaultTitleObservation";
+    return fill(t(key), { x: humanizeMemory(id, bootstrap, lang) });
+  };
   const wide = useMediaQuery("(min-width: 900px)");
   const [data, setData] = useState<Inspection | null>(null);
   const [note, setNote] = useState<Note>(null);
   const [loading, setLoading] = useState(false);
+  /** bumped after Forget Me so an answer from the erased space doesn't stay on screen */
+  const [queryKey, setQueryKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,22 +104,38 @@ export function MemoryVaultSheet({
 
   const handleForgetInside = async () => {
     await onForget();
+    setQueryKey((k) => k + 1);
     await load();
+  };
+
+  const handleStatus = (geniffyStatus: GeniffyStatus) => {
+    setGeniffy(geniffyStatus);
+    setData((prev) => prev && { ...prev, geniffyStatus });
   };
 
   const g = data?.geniffy;
   const status = data?.geniffyStatus;
   const e = status?.lastError;
   const audit = e
-    ? `Last error: ${e.op}${e.status ? ` · HTTP ${e.status}` : ""}${e.requestId ? ` · X-Request-ID ${e.requestId}` : ""} · ${shortDate(e.at)}${g?.exportError ? ` · export: ${g.exportError}` : ""}`
+    ? `${t("vaultLastError")}: ${e.op}${e.status ? ` · HTTP ${e.status}` : ""} · ${shortDate(e.at)}${g?.exportError ? ` · export: ${g.exportError}` : ""}`
     : status?.lastOkAt
-      ? `Last sync: ${new Date(status.lastOkAt).toLocaleString()}`
-      : "No remote calls yet.";
+      ? `${t("vaultLastSync")}: ${new Date(status.lastOkAt).toLocaleString()}`
+      : t("vaultNoCalls");
+  const name = data?.student.name ?? studentId;
+  const space = data?.student.space ?? `student_${studentId}`;
 
   const active = data?.activeMemories ?? [];
   const retired = data?.retiredMemories ?? [];
   const localActive = data?.localMisconceptions.active ?? [];
   const localMastered = data?.localMisconceptions.mastered ?? [];
+
+  const panel = "min-h-0 flex-1 overflow-auto overscroll-contain px-5 py-5 outline-none sm:px-6";
+  const skeleton = (
+    <div className="space-y-4" role="status" aria-label={t("vaultLoading")}>
+      <Skeleton className="h-28 w-full" />
+      <Skeleton className="h-44 w-full" />
+    </div>
+  );
 
   return (
     <Drawer.Root open={open} onOpenChange={onOpenChange} direction={wide ? "right" : "bottom"}>
@@ -101,26 +147,24 @@ export function MemoryVaultSheet({
             "fixed z-50 flex flex-col bg-paper shadow-[var(--shadow-float)] outline-none",
             wide
               ? "inset-y-0 right-0 w-[min(780px,92vw)] border-l border-line-2"
-              : "inset-x-0 bottom-0 max-h-[90dvh] rounded-t-2xl border-t border-line-2"
+              : "inset-x-0 bottom-0 h-[90dvh] rounded-t-2xl border-t border-line-2"
           )}
         >
           {!wide && <div aria-hidden="true" className="mx-auto mt-3 mb-1 h-1.5 w-10 shrink-0 rounded-full bg-line-2" />}
 
           {/* Header */}
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-2 bg-paper-2 px-5 py-4 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 bg-paper px-5 pt-4 pb-3 sm:px-6">
             {/* min width: on phones the actions wrap below the title instead of squeezing it */}
             <div className="min-w-[min(100%,15rem)] flex-1">
               <Drawer.Title className="font-editorial text-xl font-semibold tracking-[-0.015em]">
-                Memory Vault · {data?.student.name ?? studentId}
+                {t("tabMemory")} · {name}
               </Drawer.Title>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Inspect what অঙ্ক AI remembers from your past sessions, correct any detail, or erase your history.
-              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t("vaultDesc")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" size="sm" className="min-h-9" onClick={() => void load()} disabled={loading}>
                 <RotateCcw className={cn("size-3.5", loading && "animate-spin")} aria-hidden="true" />
-                Refresh
+                {t("vaultRefresh")}
               </Button>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
@@ -129,47 +173,54 @@ export function MemoryVaultSheet({
                     variant="outline"
                     size="sm"
                     disabled={forgetting}
-                    className="min-h-9 border-[#FECACA] bg-paper-sheet text-destructive hover:bg-destructive hover:text-white"
+                    className="min-h-9 border-danger-line bg-paper-sheet text-destructive hover:bg-destructive hover:text-white"
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
-                    Forget Me
+                    {t("forgetMeBtn")}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>Forget {data?.student.name ?? studentId}?</AlertDialogTitle>
+                    <AlertDialogTitle>{t("vaultForgetTitle").replace("{name}", name)}</AlertDialogTitle>
                     <AlertDialogDescription>
-                      This permanently erases the space <code className="font-mono">{data?.student.space ?? `student_${studentId}`}</code> and this student's local history.
-                      The shared batch syllabus is not touched. This cannot be undone.
+                      {t("vaultForgetBody").split("{space}")[0]}
+                      <code className="font-mono">{space}</code>
+                      {t("vaultForgetBody").split("{space}")[1]}
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
-                    <AlertDialogCancel>Keep memory</AlertDialogCancel>
+                    <AlertDialogCancel>{t("vaultForgetKeep")}</AlertDialogCancel>
                     <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" onClick={() => void handleForgetInside()}>
-                      Erase {data?.student.space ?? `student_${studentId}`}
+                      {t("vaultForgetConfirm").replace("{space}", space)}
                     </AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-              <Button type="button" variant="ghost" size="icon-sm" onClick={() => onOpenChange(false)} aria-label="Close memory vault">
+              <Button type="button" variant="ghost" size="icon-sm" onClick={() => onOpenChange(false)} aria-label={t("vaultClose")}>
                 <X aria-hidden="true" />
               </Button>
             </div>
           </div>
 
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-auto overscroll-contain px-5 py-5 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6">
-            <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-paper-2 px-3 py-2.5" aria-live="polite">
-              <Chip>
-                Personal Workspace · {data?.student.name ?? studentId}
-              </Chip>
-              <Chip tone={g?.configured ? "ok" : "warn"}>
-                {g ? (g.configured ? `Synced${status?.region ? ` (${status.region})` : ""}` : "Saved locally") : "Checking…"}
-              </Chip>
-              <Chip>{ENGINE[data?.llmMode ?? llmMode]}</Chip>
-              <span className="min-w-0 font-mono text-[0.7rem] text-muted-foreground [overflow-wrap:anywhere]">{data ? audit : ""}</span>
+          <Tabs.Root defaultValue="memories" className="flex min-h-0 flex-1 flex-col">
+            <div className="border-b border-line-2 px-5 pb-3 sm:px-6">
+              <Tabs.List
+                aria-label={t("vaultTabs")}
+                className="grid grid-cols-[auto_1fr_1fr] gap-1 rounded-[9px] border border-border bg-paper-2 p-0.5 sm:grid-cols-3"
+              >
+                {TABS.map((tab) => (
+                  <Tabs.Trigger
+                    key={tab.id}
+                    value={tab.id}
+                    className="min-h-8 cursor-pointer rounded-[7px] px-2 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=active]:bg-white data-[state=active]:text-foreground data-[state=active]:shadow-[0_1px_2px_rgb(18_26_43/0.1)] sm:text-[0.82rem]"
+                  >
+                    {t(tab.label)}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
             </div>
 
+            <div className="px-5 sm:px-6">
             <AnimatePresence>
               {note && (
                 <motion.div
@@ -195,35 +246,22 @@ export function MemoryVaultSheet({
                 </motion.div>
               )}
             </AnimatePresence>
+            </div>
 
-            {loading && !data ? (
-              <div className="mt-5 space-y-4">
-                <Skeleton className="h-28 w-full" />
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <Skeleton className="h-44 w-full" />
-                  <Skeleton className="h-44 w-full" />
-                </div>
-              </div>
-            ) : (
-              <>
-                <h3 className="mt-5 mb-2 text-sm font-bold text-foreground">Memory Summary</h3>
-                <pre className="code-block">{g?.contextText || (data ? "(empty)" : "Loading…")}</pre>
-
-                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+            <Tabs.Content value="memories" className={panel}>
+              {!data ? (
+                loading && skeleton
+              ) : (
+                <>
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                   <div className="min-w-0">
                     <ColumnTitle tone="terra" count={active.length}>
-                      Active Memories
+                      {t("vaultActiveTitle")}
                     </ColumnTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Used to personalize your questions. Something off? Update or retire it below.
-                    </p>
+                    <p className="text-sm text-muted-foreground">{t("vaultActiveHint")}</p>
                     <div className="mt-3 flex flex-col gap-2">
                       {data && active.length === 0 && (
-                        <Empty>
-                          {g?.configured
-                            ? "No active cloud memories yet (extraction takes ~15–45 s after saving an attempt)."
-                            : "Cloud memory key is not configured. The local tracker below holds this session's records."}
-                        </Empty>
+                        <Empty>{t(g?.configured ? "vaultActiveEmpty" : "vaultActiveOffline")}</Empty>
                       )}
                       <AnimatePresence initial={false}>
                         {active.map((m) => (
@@ -238,7 +276,7 @@ export function MemoryVaultSheet({
                           />
                         ))}
                       </AnimatePresence>
-                      {localActive.length > 0 && <h4 className="eyebrow mt-3 text-muted-foreground">Local tracker — still active</h4>}
+                      {localActive.length > 0 && <h4 className="eyebrow mt-3 text-muted-foreground">{t("vaultLocalActive")}</h4>}
                       {localActive.map((m) => (
                         <LocalMisconception key={m.misconceptionId} m={m} />
                       ))}
@@ -247,21 +285,18 @@ export function MemoryVaultSheet({
 
                   <div className="min-w-0">
                     <ColumnTitle tone="emerald" count={retired.length + localMastered.length}>
-                      Mastered &amp; Retired History
+                      {t("vaultRetiredTitle")}
                     </ColumnTitle>
-                    <p className="text-sm text-muted-foreground">Excluded from future drills, kept as an audit trail.</p>
+                    <p className="text-sm text-muted-foreground">{t("vaultRetiredHint")}</p>
                     <div className="mt-3 flex flex-col gap-2">
-                      {data && retired.length + localMastered.length === 0 && <Empty>Nothing retired yet.</Empty>}
+                      {data && retired.length + localMastered.length === 0 && <Empty>{t("vaultRetiredEmpty")}</Empty>}
                       {retired.map((m) => (
                         <ItemCard key={m.id} accent="emerald" dashed>
-                          <div className="flex items-start justify-between gap-2">
-                            <strong className="tnum min-w-0 text-sm">
-                              Archived Note · {shortDate(m.saidAt)}
-                            </strong>
-                            <Tag tone="mastered">{m.status || "retired"}</Tag>
-                          </div>
-                          <span className="text-sm">{m.text}</span>
-                          {m.quote && <span className="text-sm text-muted-foreground italic">“{m.quote}”</span>}
+                          <strong className="tnum min-w-0 text-sm">
+                            {t("vaultArchivedNote")} · {m.saidAt ? shortDate(m.saidAt) : t("vaultDateUnknown")}
+                          </strong>
+                          <MemoryBody m={m} />
+                          <Provenance m={m} />
                         </ItemCard>
                       ))}
                       {localMastered.map((m) => (
@@ -271,27 +306,87 @@ export function MemoryVaultSheet({
                   </div>
                 </div>
 
+
                 <h3 className="mt-6 mb-2 flex flex-wrap items-baseline gap-2 text-sm font-bold">
-                  Saved Sources <span className="text-xs font-medium text-muted-foreground">dates &amp; extraction status</span>
+                  {t("vaultSources")} <span className="text-xs font-medium text-muted-foreground">{t("vaultSourcesHint")}</span>
                 </h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {data && (g?.sources ?? []).length === 0 && <Empty className="sm:col-span-2">No sources recorded in this space yet.</Empty>}
+                  {data && (g?.sources ?? []).length === 0 && <Empty className="sm:col-span-2">{t("vaultSourcesEmpty")}</Empty>}
                   {(g?.sources ?? []).map((s) => (
                     <ItemCard key={s.id} accent="line">
                       <div className="flex items-start justify-between gap-2">
-                        <strong className="min-w-0 text-sm">{s.title || s.id}</strong>
-                        <Tag tone={s.status === "learned" ? "mastered" : s.status === "failed" ? "err" : "flight"}>{s.status}</Tag>
+                        <strong className="min-w-0 text-sm">{s.title ? sourceTitle(s.title) : s.id}</strong>
+                        <Tag tone={s.status === "learned" ? "mastered" : s.status === "failed" ? "err" : "flight"}>
+                          {SOURCE_STATUS[s.status] ? t(SOURCE_STATUS[s.status]!) : s.status}
+                        </Tag>
                       </div>
-                      <span className="tnum text-xs text-muted-foreground">
-                        Logged · {shortDate(s.saidAt)}
-                        {s.externalId ? ` · ${s.externalId}` : ""}
-                      </span>
+                      <dl className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs text-muted-foreground" data-testid="source-provenance">
+                        <dt>{t("vaultSourceId")}</dt>
+                        <dd className="font-mono text-foreground">{s.id}</dd>
+                        {s.externalId && (
+                          <>
+                            <dt>{t("vaultExternalId")}</dt>
+                            <dd className="font-mono text-foreground" title={s.externalId}>
+                              {humanizeMemory(s.externalId, bootstrap, lang)}
+                            </dd>
+                          </>
+                        )}
+                        <dt>{t("vaultSaidAt")}</dt>
+                        <dd className="tnum">{s.saidAt ? <time dateTime={s.saidAt}>{shortDate(s.saidAt)}</time> : t("vaultDateUnknown")}</dd>
+                      </dl>
                     </ItemCard>
                   ))}
                 </div>
-              </>
-            )}
-          </div>
+                </>
+              )}
+            </Tabs.Content>
+
+            <Tabs.Content value="journey" className={panel}>
+              {!data ? (
+                loading && skeleton
+              ) : (
+                <>
+                  <h3 className="mb-2 flex flex-wrap items-baseline gap-2 text-sm font-bold">
+                    {t("journeyTitle")} <span className="text-xs font-medium text-muted-foreground">{t("journeyHint")}</span>
+                  </h3>
+                  <div className="rounded-[12px] border border-border bg-white p-4">
+                    <JourneyTimeline events={data.journey} />
+                  </div>
+                </>
+              )}
+            </Tabs.Content>
+
+            {/* stays mounted, so an answer (or one still on its way) survives a look at the other tabs */}
+            <Tabs.Content value="ask" forceMount className={cn(panel, "data-[state=inactive]:hidden")}>
+              <MemoryQuery key={queryKey} tracker={data && { active: localActive.length, mastered: localMastered.length }} onStatus={handleStatus} />
+              <h4 className="mt-5 mb-1.5 text-xs font-semibold text-muted-foreground">{t("vaultOverview")}</h4>
+              <pre className="code-block">{g?.contextText ? <MemoryText text={g.contextText} /> : t(data ? "vaultEmpty" : "vaultLoading")}</pre>
+              <div className="mt-3 flex flex-wrap items-center gap-2" aria-live="polite">
+                <Chip tone={g?.configured ? "ok" : "warn"}>{t(g ? (g.configured ? "vaultSynced" : "vaultSavedLocally") : "vaultChecking")}</Chip>
+                <Chip>{ENGINE[data?.llmMode ?? llmMode]}</Chip>
+                <span className="min-w-0 font-mono text-[0.7rem] text-muted-foreground [overflow-wrap:anywhere]">{data ? audit : ""}</span>
+              </div>
+            </Tabs.Content>
+
+            {/* Straight from this server's Geniffy client; a dash means it has nothing to report */}
+            <footer
+              data-testid="vault-telemetry"
+              aria-label={t("telemetryLabel")}
+              className="shrink-0 border-t border-line-2 bg-paper-2 px-5 pt-2 pb-[max(8px,env(safe-area-inset-bottom))] sm:px-6"
+            >
+              <dl className="tnum flex flex-wrap items-baseline gap-x-4 gap-y-0.5 font-mono text-[0.68rem]">
+                <Metric label={t("telSpace")}>{space}</Metric>
+                <Metric label={t("telRegion")}>{(g?.configured && status?.region) || "—"}</Metric>
+                <Metric label={t("telCalls")} title={t("vaultCallsHint")}>
+                  {status?.calls ?? "—"}
+                </Metric>
+                <Metric label={t("telLatency")} title={status?.lastOp ?? undefined}>
+                  {status?.lastLatencyMs != null ? `${status.lastLatencyMs} ms` : "—"}
+                </Metric>
+                {status?.lastRequestId && <Metric label={t("telError")}>{status.lastRequestId}</Metric>}
+              </dl>
+            </footer>
+          </Tabs.Root>
         </Drawer.Content>
       </Drawer.Portal>
     </Drawer.Root>
@@ -299,8 +394,10 @@ export function MemoryVaultSheet({
 }
 
 function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrected: (d: Inspection, text: string) => void; onNote: (n: Note) => void }) {
+  const { t } = useApp();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const withId = (key: I18nKey) => t(key).replace("{id}", String(m.id));
   const [busy, setBusy] = useState(false);
 
   const save = async (e: FormEvent) => {
@@ -313,12 +410,12 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
         method: "POST",
         body: JSON.stringify({ memoryId: m.id, correctionText }),
       });
-      onCorrected(res.inspection, `Memory #${m.id} corrected — the wrong version is retired and kept in history.`);
-      toast.success("Memory corrected", { description: `#${m.id} retired — kept in the audit trail` });
+      onCorrected(res.inspection, withId("vaultCorrected"));
+      toast.success(t("vaultCorrectedToast"), { description: withId("vaultCorrectedToastSub") });
     } catch (err) {
       const body = err instanceof ApiError ? (err.body as Partial<CorrectResponse> | null) : null;
       if (body?.inspection) onCorrected(body.inspection, "");
-      onNote(body?.result?.missing ? { kind: "warn", text: `Memory #${m.id} no longer exists in your space.` } : { kind: "err", text: errorMessage(err) });
+      onNote(body?.result?.missing ? { kind: "warn", text: withId("vaultMemoryMissing") } : { kind: "err", text: errorMessage(err) });
     } finally {
       setBusy(false);
     }
@@ -329,14 +426,14 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
       <ItemCard>
         <div className="flex items-start justify-between gap-2">
           <strong className="tnum min-w-0 text-sm">
-            Active Note · {shortDate(m.saidAt)}
+            {t("vaultActiveNote")} · {m.saidAt ? shortDate(m.saidAt) : t("vaultDateUnknown")}
           </strong>
           <Button type="button" variant="ghost" size="xs" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            Correct / Retire
+            {t("vaultCorrectBtn")}
           </Button>
         </div>
-        <span className="text-sm">{m.text}</span>
-        {m.quote && <span className="text-sm text-muted-foreground italic">“{m.quote}”</span>}
+        <MemoryBody m={m} wash />
+        <Provenance m={m} />
         <AnimatePresence initial={false}>
           {open && (
             <motion.form
@@ -354,13 +451,13 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
                   maxLength={2000}
                   value={text}
                   onChange={(ev) => setText(ev.target.value)}
-                  aria-label={`Correction for memory ${m.id}`}
-                  placeholder="What is actually true? (this replaces the wrong memory)"
-                  className="w-full resize-y rounded-[9px] border border-line-2 bg-white px-3 py-2 text-sm focus:border-primary focus:ring-[3px] focus:ring-primary/30 focus:outline-none"
+                  aria-label={withId("vaultCorrectLabel")}
+                  placeholder={t("vaultCorrectPlaceholder")}
+                  className="w-full resize-y rounded-[9px] border border-line-2 bg-white px-3 py-2 text-sm focus:border-ring focus:ring-[3px] focus:ring-ring/30 focus:outline-none"
                 />
                 <Button type="submit" size="sm" className="self-end" disabled={busy || !text.trim()}>
                   {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-                  Save correction
+                  {t("vaultCorrectSave")}
                 </Button>
               </div>
             </motion.form>
@@ -371,15 +468,54 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
   );
 }
 
+/** A memory and the words it was learned from, readable: no internal ids or bracket markers. */
+function MemoryBody({ m, wash }: { m: InspectedMemory; wash?: boolean }) {
+  return (
+    <>
+      <span className="text-sm">
+        <MemoryText text={m.text} />
+      </span>
+      {m.quote && (
+        <span className={cn("text-sm text-muted-foreground", !/[\u0980-\u09FF]/.test(m.quote) && "italic")}>
+          <span className={cn(wash && "mistake-wash")}>
+            “<MemoryText text={m.quote} />”
+          </span>
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Where a memory comes from, using only fields the API returned: its id, kind / status, and source id. */
+function Provenance({ m }: { m: InspectedMemory }) {
+  const { t } = useApp();
+  const badge = "rounded-[5px] border border-border bg-paper-2 px-1.5 py-px [overflow-wrap:anywhere]";
+  const kindAndStatus = [m.kind, m.status].filter(Boolean).join(" · ");
+  return (
+    <div className="mt-1 flex flex-wrap gap-1 font-mono text-[0.68rem] text-muted-foreground" data-testid="memory-provenance">
+      <span className={badge}>
+        {t("vaultMemoryId")} #{m.id}
+      </span>
+      {kindAndStatus && <span className={badge}>{kindAndStatus}</span>}
+      {m.sourceId && (
+        <span className={badge}>
+          {t("vaultSourceId")} {m.sourceId}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function LocalMisconception({ m, mastered }: { m: UiMisconception; mastered?: boolean }) {
-  const { bootstrap, lang } = useApp();
-  const def = bootstrap?.misconceptions[m.misconceptionId];
-  const title = def ? (lang === "bn" ? def.titleBn : def.titleEn) : m.misconceptionId;
+  const { bootstrap, lang, t } = useApp();
+  const title = trapTitle(m.misconceptionId, bootstrap, lang);
   return (
     <ItemCard accent={mastered ? "emerald" : "terra"} dashed={mastered}>
       <strong className="text-sm">{mastered ? `✓ ${title}` : title}</strong>
       <span className="tnum text-sm text-muted-foreground">
-        {mastered ? `mastered ${m.masteredDate || ""} · local record` : `streak ${m.streak}/${m.required || 2} · first seen ${m.firstSeenDate} · local record`}
+        {mastered
+          ? t("vaultLocalMastered").replace("{date}", m.masteredDate || "")
+          : t("vaultLocalStreak").replace("{streak}", `${m.streak}/${m.required || 2}`).replace("{date}", m.firstSeenDate)}
       </span>
     </ItemCard>
   );
@@ -387,12 +523,21 @@ function LocalMisconception({ m, mastered }: { m: UiMisconception; mastered?: bo
 
 function ColumnTitle({ tone, count, children }: { tone: "terra" | "emerald"; count: number; children: React.ReactNode }) {
   return (
-    <h3 className={cn("font-editorial mb-2 flex items-center gap-2 border-b-2 pb-2 text-base font-semibold", tone === "terra" ? "border-amber" : "border-primary")}>
+    <h3 className={cn("font-editorial mb-2 flex items-center gap-2 border-b-2 pb-2 text-base font-semibold", tone === "terra" ? "border-amber" : "border-emerald")}>
       {children}
       <Tag tone={tone === "terra" ? "active" : "mastered"}>
         <NumberFlow value={count} />
       </Tag>
     </h3>
+  );
+}
+
+function Metric({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-1.5" title={title}>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-semibold text-foreground [overflow-wrap:anywhere]">{children}</dd>
+    </div>
   );
 }
 

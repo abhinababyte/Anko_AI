@@ -91,9 +91,27 @@ export interface TeacherScopeInfo {
 export interface GeniffyStatus {
   configured: boolean;
   region?: string;
+  /** remote calls made by this server process, and the one that finished last */
+  calls: number;
+  failures: number;
+  lastOp: string | null;
+  lastLatencyMs: number | null;
   lastOkAt: string | null;
   lastError: { op: string; message: string; status: number | null; requestId: string | null; at: string } | null;
+  /** X-Request-ID of the last failed call */
   lastRequestId?: string | null;
+}
+
+/** POST /api/memory/query */
+export interface MemoryQueryResponse {
+  configured: boolean;
+  space: string;
+  question: string;
+  contextText: string;
+  briefing: string;
+  latencyMs: number;
+  queriedAt: string;
+  geniffyStatus: GeniffyStatus;
 }
 
 export interface MisconceptionDef {
@@ -149,7 +167,8 @@ export interface Bootstrap {
   students: BootstrapStudent[];
   topics: string[];
   misconceptions: Record<string, MisconceptionDef>;
-  questions: Question[];
+  /** topic lookup only: the answers never leave the server here */
+  questions: Array<Pick<Question, "id" | "topic">>;
   exams: Record<ExamId, ExamMeta>;
   subjects: Record<SubjectId, SubjectMeta>;
   examSubjects: Record<ExamId, SubjectId[]>;
@@ -180,7 +199,39 @@ export interface SubjectTrapCount {
   questions: number;
 }
 
-export interface UiMisconception {
+export type Confidence = "sure" | "unsure";
+export type ConfidenceFlag = "confident_blind_spot" | "fragile_solve";
+
+/** Derived by the server from real attempts; per trap and student. */
+export interface ConfidenceStats {
+  confidentBlindSpots: number;
+  fragileSolves: number;
+  relapseCount: number;
+  lastConfidence: Confidence | null;
+}
+
+export type JourneyBadge = "trap_logged" | "relapsed" | "reopened" | "progress" | "mastered" | "solved" | ConfidenceFlag;
+
+export interface JourneyEvent {
+  id: string;
+  at: string;
+  date: string;
+  misconceptionId: string | null;
+  titleEn: string | null;
+  titleBn: string | null;
+  /** main one first */
+  badges: JourneyBadge[];
+  streak: number;
+  required: number;
+  questionId?: string;
+  answer?: string;
+  reasoning?: string;
+  confidence?: Confidence;
+  note?: string;
+  sourceId?: string;
+}
+
+export interface UiMisconception extends ConfidenceStats {
   misconceptionId: string;
   examId?: ExamId | null;
   subjectId?: SubjectId | null;
@@ -271,10 +322,74 @@ export interface AttemptResult {
     matchedKeyword: string | null;
   };
   feedback: string;
+  confidenceFlag: ConfidenceFlag | null;
+  /** one sentence for the flag, in the session language */
+  confidenceNote: string | null;
   masteryAction: "flagged" | "progress" | "retired_mastered" | "general_correct" | "not_tracked";
   misconceptionState: { streak: number; required: number; status: string } | null;
   misconceptionDef: MisconceptionDef;
   memoryPromptPreview: PromptPreview;
+}
+
+export type MockSelectionReason = "blind_spot_priority" | "active_trap" | "retention_check" | "syllabus_practice" | "generic_practice";
+
+/** POST /api/tutor/mock: question text only, never answers. */
+export interface MiniMockQuestion {
+  questionId: string;
+  promptEn: string;
+  promptBn: string;
+  questionFormat: "mcq" | "written";
+  options?: QuestionOption[];
+  topic: string;
+  topicBn: string;
+  examSourceBadge: string;
+  subjectId: SubjectId;
+  chapterId: string;
+  selectionReason: MockSelectionReason;
+}
+
+export interface MiniMock {
+  memoryEnabled: boolean;
+  examId: ExamId;
+  subjectId: SubjectId | null;
+  total: number;
+  questions: MiniMockQuestion[];
+}
+
+export interface MiniMockItemResult {
+  questionId: string;
+  subjectId: SubjectId;
+  topic: string;
+  topicBn: string;
+  promptEn: string;
+  promptBn: string;
+  studentAnswer: string;
+  canonicalAnswer: string;
+  correct: boolean;
+  misconceptionId: string;
+  diagnosedMisconceptionId: string | null;
+  confidence: Confidence | null;
+  confidenceFlag: ConfidenceFlag | null;
+  masteryAction: AttemptResult["masteryAction"];
+  noteEn: string;
+  noteBn: string;
+}
+
+/** POST /api/tutor/mock/submit */
+export interface MiniMockResult {
+  score: number;
+  total: number;
+  memoryEnabled: boolean;
+  savedToMemory: boolean;
+  sessionDate: string;
+  results: MiniMockItemResult[];
+  topicBreakdown: Array<{ subjectId: SubjectId; topic: string; topicBn: string; correct: number; total: number; pct: number }>;
+  revisionPlan: Array<{
+    day: number;
+    titleEn: string;
+    titleBn: string;
+    tasks: Array<{ misconceptionId: string | null; en: string; bn: string }>;
+  }>;
 }
 
 export interface AskResult {
@@ -307,7 +422,7 @@ export interface StudentState {
 
 export interface RankedMisconception {
   misconception: MisconceptionDef;
-  activeStudents: Array<{
+  activeStudents: Array<ConfidenceStats & {
     id: string;
     name: string;
     wrongCount: number;
@@ -318,9 +433,11 @@ export interface RankedMisconception {
     reasoningStyle: ChipLang;
     lastUpdatedDate: string;
   }>;
-  masteredStudents: Array<{ id: string; name: string; masteredDate?: string }>;
+  masteredStudents: Array<ConfidenceStats & { id: string; name: string; masteredDate?: string }>;
   totalWrongAttempts: number;
+  confidentBlindSpots: number;
   syllabusLine: string | null;
+  syllabusLineBn: string | null;
 }
 
 export interface SourceRecord {
@@ -357,6 +474,8 @@ export interface Drilldown {
   profile: { id: string; name: string; exam: string; reasoningStyle: ChipLang; space: string };
   active: DrillRow[];
   mastered: DrillRow[];
+  /** oldest first */
+  journey: JourneyEvent[];
   timeline: Array<{
     id: string;
     date: string;
@@ -372,7 +491,7 @@ export interface Drilldown {
   observations: Array<{ id: string; misconceptionId: string; note: string; createdAt: string; date?: string; memoryStatus: string }>;
 }
 
-export interface DrillRow {
+export interface DrillRow extends ConfidenceStats {
   misconceptionId: string;
   titleEn: string;
   titleBn: string;
@@ -394,7 +513,8 @@ export interface ReopenResponse {
 export interface Worksheet extends Partial<TeacherScopeInfo> {
   language: Lang;
   title: string;
-  batchId: string;
+  /** exam and subject, in the worksheet's language */
+  batchLabel: string;
   date: string;
   instructions: string;
   sections: Array<{
@@ -439,6 +559,7 @@ export interface InspectedMemory {
   kind: string;
   status: string;
   saidAt: string | null;
+  sourceId: string | null;
   quote: string | null;
 }
 
@@ -448,6 +569,8 @@ export interface Inspection {
   activeMemories: InspectedMemory[];
   retiredMemories: InspectedMemory[];
   localMisconceptions: { active: UiMisconception[]; mastered: UiMisconception[] };
+  /** oldest first */
+  journey: JourneyEvent[];
   geniffyStatus: GeniffyStatus;
   llmMode: LlmMode;
 }

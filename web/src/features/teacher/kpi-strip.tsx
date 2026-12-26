@@ -2,38 +2,35 @@ import NumberFlow from "@number-flow/react";
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/skeleton";
 import { TiltCard } from "@/components/tilt-card";
+import { fill } from "@/lib/humanize";
 import type { TeacherOverview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
 export function KpiStrip({ overview, loading }: { overview: TeacherOverview | null; loading: boolean }) {
-  const { lang, geniffy } = useApp();
+  const { t, lang, geniffy } = useApp();
   const m = overview?.metrics;
   const s = overview?.syllabus;
   const syllabusTitle = !s
     ? "–"
     : s.loaded
-      ? `Synced (${s.sourceCount})`
+      ? fill(t("kpiSynced"), { n: s.sourceCount })
       : s.groundedIn === "subject_syllabus_summary"
-        ? "Subject Syllabus"
-        : s.groundedIn === "local_syllabus_file"
-        ? "Local Syllabus"
-        : "Not Loaded";
+        ? t("kpiSubject")
+        : t(s.groundedIn === "local_syllabus_file" ? "kpiLocal" : "kpiNotLoaded");
   const syllabusSub = !s
     ? ""
     : s.lastUpload
-      ? `${s.lastUpload.reused ? "Reused" : "Uploaded"} · ${s.lastUpload.filename}`
+      ? fill(t(s.lastUpload.reused ? "kpiReused" : "kpiUploaded"), { file: s.lastUpload.filename })
       : s.loaded
-        ? "Active in class memory"
+        ? t("kpiInMemory")
         : geniffy?.configured
-          ? "Ready to sync below"
-          : s.groundedIn === "subject_syllabus_summary"
-            ? "Official chapter rules (offline)"
-            : "Grounded in local syllabus";
+          ? t("kpiReady")
+          : t(s.groundedIn === "subject_syllabus_summary" ? "kpiOfficial" : "kpiLocalSub");
 
   if (!overview && loading) {
     return (
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Loading cohort metrics">
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={t("kpiLoading")}>
         {Array.from({ length: 4 }, (_, i) => (
           <div key={i} className="space-y-2 rounded-[12px] border border-border bg-white p-4">
             <Skeleton className="h-3.5 w-24" />
@@ -53,23 +50,23 @@ export function KpiStrip({ overview, loading }: { overview: TeacherOverview | nu
 
   return (
     <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-live="polite">
-      <KpiCard index="01" label="Total Students" sub={m ? `${m.studentsWithActiveTraps} active · ${m.masteredCount} mastered` : ""} progress={activeRatio} accent="ink">
+      <KpiCard index="01" label={t("kpiStudents")} sub={m ? fill(t("kpiStudentsSub"), { active: m.studentsWithActiveTraps, mastered: m.masteredCount }) : ""} progress={activeRatio} accent="ink">
         {m ? <NumberFlow value={m.totalStudents} /> : "–"}
       </KpiCard>
-      <KpiCard index="02" label="Active Concept Traps" sub="Concepts with students stuck" progress={podRatio} accent="amber">
+      <KpiCard index="02" label={t("kpiTraps")} sub={t("kpiTrapsSub")} progress={podRatio} accent="amber">
         {m ? <NumberFlow value={m.activePods} /> : "–"}
       </KpiCard>
       <KpiCard
         index="03"
-        label="Most Common Mistake"
-        sub={m?.topTrap ? `${m.topTrap.activeStudents} students stuck` : ""}
+        label={t("kpiCommon")}
+        sub={m?.topTrap ? fill(t(m.topTrap.activeStudents === 1 ? "kpiStuckOne" : "kpiStuckMany"), { n: m.topTrap.activeStudents }) : ""}
         small
         progress={topTrapRatio}
         accent="amber"
       >
-        {m?.topTrap ? (lang === "bn" ? m.topTrap.titleBn : m.topTrap.titleEn) : m ? "None" : "–"}
+        {m?.topTrap ? (lang === "bn" ? m.topTrap.titleBn : m.topTrap.titleEn) : m ? t("kpiNone") : "–"}
       </KpiCard>
-      <KpiCard index="04" label="Syllabus Status" sub={syllabusSub} small progress={syllabusRatio} accent="teal">
+      <KpiCard index="04" label={t("kpiSyllabus")} sub={syllabusSub} small progress={syllabusRatio} accent="teal">
         {syllabusTitle}
       </KpiCard>
     </div>
@@ -100,7 +97,7 @@ function KpiCard({
   }[accent];
   const barFill = {
     ink: "bg-foreground",
-    amber: "bg-amber",
+    amber: "bg-amber-fill",
     teal: "bg-primary",
   }[accent];
 

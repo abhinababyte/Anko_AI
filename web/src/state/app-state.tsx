@@ -84,6 +84,8 @@ interface AppState {
   refreshSession: () => void;
   memoryVaultOpen: boolean;
   setMemoryVaultOpen: (open: boolean) => void;
+  demoTourOpen: boolean;
+  setDemoTourOpen: (open: boolean) => void;
 
   // Teacher view coordination (used by command palette as well)
   teacherFilter: string;
@@ -120,6 +122,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [chipLang, setChipLang] = useState<ChipLang | null>(null);
   const [sessionNonce, setSessionNonce] = useState(0);
   const [memoryVaultOpen, setMemoryVaultOpen] = useState(false);
+  const [demoTourOpen, setDemoTourOpen] = useState(false);
 
   const [teacherFilter, setTeacherFilter] = useState("all");
   const [teacherDrillId, setTeacherDrillId] = useState<string | null>(null);
@@ -135,6 +138,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setMemoryEnabled(true);
     setChipLang(null);
     setMemoryVaultOpen(false);
+    setDemoTourOpen(false);
     setTeacherFilter("all");
     setTeacherDrillId(null);
     setStudentStepper(null);
@@ -254,6 +258,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       refreshSession,
       memoryVaultOpen,
       setMemoryVaultOpen,
+      demoTourOpen,
+      setDemoTourOpen,
       teacherFilter,
       setTeacherFilter,
       teacherDrillId,
@@ -285,6 +291,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       sessionNonce,
       refreshSession,
       memoryVaultOpen,
+      demoTourOpen,
       teacherFilter,
       teacherDrillId,
       teacherChapterId,

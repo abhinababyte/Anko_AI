@@ -1,20 +1,75 @@
-import { Check, Loader2, RotateCcw, UserSearch, X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { Empty, ErrorBanner, ItemCard } from "@/components/bits";
+import { ArrowRight, Check, Loader2, RotateCcw, UserSearch, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Empty, ErrorBanner, ItemCard, StudentQuote, Tag } from "@/components/bits";
+import { ConfidentSlipPill, JourneyTimeline } from "@/components/journey-timeline";
 import { Skeleton } from "@/components/skeleton";
 import { Button } from "@/components/ui/button";
-import type { Drilldown } from "@/lib/types";
+import { examName } from "@/lib/curriculum";
+import { fill } from "@/lib/humanize";
+import { localDigits } from "@/lib/helpers";
+import type { DrillRow, Drilldown, TeacherOverview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
-export function DrillPlaceholder() {
+/** Most active traps first, then confident blind spots, then wrong answers; the name settles a tie. */
+export function topAtRisk(overview: TeacherOverview | null) {
+  const byId = new Map<string, { id: string; name: string; traps: number; blind: number; wrong: number }>();
+  for (const row of overview?.rankedMisconceptions ?? []) {
+    for (const s of row.activeStudents) {
+      const e = byId.get(s.id) ?? { id: s.id, name: s.name, traps: 0, blind: 0, wrong: 0 };
+      e.traps += 1;
+      e.blind += s.confidentBlindSpots;
+      e.wrong += s.wrongCount;
+      byId.set(s.id, e);
+    }
+  }
   return (
-    <section className="rounded-[14px] border border-dashed border-line-2 bg-paper-2/60 p-5 text-center">
-      <UserSearch className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
-      <h3 className="font-editorial mt-2 text-base font-semibold text-foreground">Student Drill-Down &amp; Memory Override</h3>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-        Click any misconception bar or student chip to inspect their timeline and reopen mastered traps.
-      </p>
+    [...byId.values()].sort(
+      (a, b) => b.traps - a.traps || b.blind - a.blind || b.wrong - a.wrong || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+    )[0] ?? null
+  );
+}
+
+/** Nobody picked yet: offer the student who needs the teacher most, from the class data already on screen. */
+export function DrillPlaceholder({
+  overview,
+  inChapter,
+  onInspect,
+}: {
+  overview: TeacherOverview | null;
+  /** the page is filtered to one chapter, so the counts are for that chapter only */
+  inChapter: boolean;
+  onInspect: (id: string) => void;
+}) {
+  const { t, lang } = useApp();
+  const top = useMemo(() => topAtRisk(overview), [overview]);
+  const n = (v: number) => localDigits(v, lang);
+  return (
+    <section data-testid="drill-placeholder" aria-label={t("drillLabel")} className="rounded-[14px] border border-dashed border-line-2 bg-paper-2/60 p-5">
+      <h2 className="font-editorial flex items-center gap-2 text-base font-semibold text-foreground">
+        <UserSearch className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {t("drillTitle")}
+      </h2>
+      {top ? (
+        <>
+          <div className="mt-3 rounded-[10px] border border-amber-line bg-white p-3.5">
+            <p className="text-xs font-semibold text-muted-foreground">{t("riskEyebrow")}</p>
+            <p className="font-editorial mt-0.5 text-lg leading-tight font-semibold text-foreground">{top.name}</p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <Tag tone="active">{fill(t(top.traps === 1 ? "riskTrapOne" : "riskTrapMany"), { n: n(top.traps) })}</Tag>
+              {top.blind > 0 && <Tag tone="err">{fill(t(top.blind === 1 ? "riskBlindOne" : "riskBlindMany"), { n: n(top.blind) })}</Tag>}
+              {inChapter && <Tag>{t("riskInChapter")}</Tag>}
+            </div>
+            <Button type="button" size="sm" data-testid="inspect-top-risk" className="mt-3 min-h-9 w-full" onClick={() => onInspect(top.id)}>
+              {t("riskInspect")}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t("drillHint")}</p>
+        </>
+      ) : (
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{t(overview ? "riskNone" : "drillHint")}</p>
+      )}
     </section>
   );
 }
@@ -34,7 +89,7 @@ export function DrillPanel({
   onClose: () => void;
   onReopen: (id: string, note: string) => Promise<void>;
 }) {
-  const { lang } = useApp();
+  const { lang, t, user, bootstrap } = useApp();
   const [note, setNote] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reopenedNotice, setReopenedNotice] = useState<string | null>(null);
@@ -46,7 +101,7 @@ export function DrillPanel({
 
   if (loading && !drill) {
     return (
-      <div className="space-y-3 py-1" aria-label="Loading student drill-down">
+      <div className="space-y-3 py-1" aria-label={t("drillLoading")}>
         <Skeleton className="h-16 w-full rounded-[10px]" />
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-24 w-full" />
@@ -55,12 +110,13 @@ export function DrillPanel({
   }
 
   if (error && !drill) {
-    return <ErrorBanner message={error} onRetry={onRetry} />;
+    return <ErrorBanner message={error} onRetry={onRetry} retryLabel={t("retryBtn")} />;
   }
 
   if (!drill) return null;
 
-  const style = { en: "English", bn: "বাংলা", banglish: "Banglish" }[drill.profile.reasoningStyle];
+  const style = t(({ en: "styleEn", bn: "styleBn", banglish: "styleBanglish" } as const)[drill.profile.reasoningStyle]);
+  const exam = (lang === "bn" && examName(bootstrap, user?.exam, lang)) || drill.profile.exam;
 
   return (
     <div className={cn(loading && "opacity-70 transition-opacity")}>
@@ -79,59 +135,59 @@ export function DrillPanel({
               .join("")}
           </div>
           <div className="min-w-0">
-            <div className="marginalia text-primary">02 / STUDENT DRILL-DOWN</div>
+            <div className="marginalia text-primary">{t("drillEyebrow")}</div>
             <h3 className="font-editorial mt-0.5 text-xl font-semibold tracking-[-0.015em] text-foreground">{drill.profile.name}</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {drill.profile.exam} · Reasons in {style}
+              {fill(t("drillReasons"), { exam, style })}
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close student panel"
+          aria-label={t("drillClose")}
           className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-[7px] border border-border bg-white text-muted-foreground transition-colors hover:border-line-2 hover:text-foreground active:scale-[0.98]"
         >
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={onRetry} className="mt-3" />}
+      {error && <ErrorBanner message={error} onRetry={onRetry} retryLabel={t("retryBtn")} className="mt-3" />}
 
       {/* Unified Remedial Memory Override Controls */}
       <div className="mt-3.5 rounded-[11px] border border-line-2 bg-paper-2/75 p-3.5">
-        <div className="text-xs font-bold text-foreground">Remedial Memory Override</div>
+        <div className="text-xs font-bold text-foreground">{t("drillOverride")}</div>
         <label className="mt-1.5 flex flex-col gap-1.5 text-xs font-medium text-ink-2">
-          Teacher observation note (optional, saved when reopening)
+          {t("drillNote")}
           <input
-            className="h-9 w-full min-w-0 rounded-[8px] border border-line-2 bg-white px-3 text-sm font-medium focus:border-primary focus:ring-[3px] focus:ring-primary/20 focus:outline-none"
+            className="h-9 w-full min-w-0 rounded-[8px] border border-line-2 bg-white px-3 text-sm font-medium focus:border-ring focus:ring-[3px] focus:ring-ring/20 focus:outline-none"
             value={note}
             maxLength={500}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="e.g. Made the same slip in today's class test"
+            placeholder={t("drillNotePlaceholder")}
           />
         </label>
 
-        <h4 className="mt-3.5 text-xs font-bold text-primary">Mastered Concepts ({drill.mastered.length})</h4>
+        <h4 className="mt-3.5 text-xs font-bold text-emerald">{fill(t("drillMastered"), { n: drill.mastered.length })}</h4>
         <div className="mt-2 flex flex-col gap-2">
           {reopenedNotice && (
             <p role="status" className="rounded-lg border border-amber-line bg-amber-tint px-3 py-2 text-xs font-semibold text-terra">
               {reopenedNotice}
             </p>
           )}
-          {drill.mastered.length === 0 && <Empty className="py-3 text-xs">No mastered concepts to reopen.</Empty>}
+          {drill.mastered.length === 0 && <Empty className="py-3 text-xs">{t("drillNoMastered")}</Empty>}
           {drill.mastered.map((m) => (
             <ItemCard key={m.misconceptionId} accent="emerald">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <strong className="inline-flex min-w-0 items-center gap-1.5 text-sm">
-                  <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <Check className="size-3.5 shrink-0 text-emerald" aria-hidden="true" />
                   {lang === "bn" ? m.titleBn : m.titleEn}
                 </strong>
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
-                  className="min-h-8 border-[#FECACA] bg-white text-destructive hover:bg-destructive hover:text-white"
+                  className="min-h-8 border-danger-line bg-white text-destructive hover:bg-destructive hover:text-white"
                   disabled={busyId === m.misconceptionId}
                   onClick={async () => {
                     setBusyId(m.misconceptionId);
@@ -139,9 +195,7 @@ export function DrillPanel({
                     try {
                       await onReopen(m.misconceptionId, note.trim());
                       setNote("");
-                      setReopenedNotice(
-                        `Reopened ${lang === "bn" ? m.titleBn : m.titleEn} — student must solve 2/2 consecutively to retire again.`
-                      );
+                      setReopenedNotice(fill(t("drillReopened"), { title: lang === "bn" ? m.titleBn : m.titleEn }));
                     } finally {
                       setBusyId(null);
                     }
@@ -152,63 +206,54 @@ export function DrillPanel({
                   ) : (
                     <RotateCcw className="size-3" aria-hidden="true" />
                   )}
-                  Reopen Misconception
+                  {t("drillReopen")}
                 </Button>
               </div>
-              <span className="tnum font-mono text-xs text-muted-foreground">Mastered {m.masteredDate || ""}</span>
+              <span className="tnum font-mono text-xs text-muted-foreground">{fill(t("drillMasteredOn"), { date: m.masteredDate || "" })}</span>
+              <RiskPills row={m} />
             </ItemCard>
           ))}
         </div>
       </div>
 
-      <h4 className="mt-4 text-xs font-bold text-terra">Active Mistakes ({drill.active.length})</h4>
+      <h4 className="mt-4 text-xs font-bold text-terra">{fill(t("drillActive"), { n: drill.active.length })}</h4>
       <div className="mt-2 flex flex-col gap-2">
-        {drill.active.length === 0 && <Empty>No active mistakes.</Empty>}
+        {drill.active.length === 0 && <Empty>{t("drillNoActive")}</Empty>}
         {drill.active.map((m) => (
           <ItemCard key={m.misconceptionId} accent="amber">
             <strong className="text-sm">{lang === "bn" ? m.titleBn : m.titleEn}</strong>
             <span className="tnum font-mono text-xs text-muted-foreground">
-              Streak {m.streak}/{m.required} · {m.wrongCount} wrong · First seen {m.firstSeenDate}
+              {fill(t("drillRow"), { streak: `${m.streak}/${m.required}`, n: m.wrongCount, date: m.firstSeenDate })}
             </span>
-            {m.lastReasoning && <span className="text-sm text-ink-2 italic">“{m.lastReasoning}”</span>}
+            {m.lastReasoning && <StudentQuote text={m.lastReasoning} className="text-sm text-ink-2" />}
+            <RiskPills row={m} />
           </ItemCard>
         ))}
       </div>
 
-      <h4 className="mt-4 text-xs font-bold text-muted-foreground">Activity Timeline</h4>
-      <ol className="mt-2 flex max-h-[280px] flex-col overflow-auto">
-        {drill.observations.map((o) => (
-          <TimelineItem key={o.id} tone="amber">
-            <span className="font-semibold text-terra">
-              {o.date || o.createdAt.slice(0, 10)} · Teacher reopened concept
-              {o.note ? ` — “${o.note}”` : ""}
-            </span>
-          </TimelineItem>
-        ))}
-        {drill.timeline.map((a) => (
-          <TimelineItem key={a.id} tone={a.correct ? "emerald" : "amber"}>
-            <span className="inline-flex flex-wrap items-center gap-1.5">
-              <span>{a.date} · {a.topic || "Practice question"}</span>
-              <span className={cn("inline-flex items-center gap-0.5 font-semibold", a.correct ? "text-primary" : "text-terra")}>
-                {a.correct ? <Check className="size-3" aria-hidden="true" /> : <X className="size-3" aria-hidden="true" />}
-                “{a.answer}”
-              </span>
-            </span>
-            {a.reasoning && <span className="text-muted-foreground italic">“{a.reasoning}”</span>}
-          </TimelineItem>
-        ))}
-        {drill.timeline.length === 0 && drill.observations.length === 0 && <Empty>No attempts yet.</Empty>}
-      </ol>
+      <h4 className="mt-4 text-xs font-bold text-muted-foreground">
+        {t("journeyTitle")} <span className="font-medium">· {t("journeyHint")}</span>
+      </h4>
+      <div className="mt-2 max-h-[360px] overflow-auto overscroll-contain rounded-[11px] border border-border bg-white p-3">
+        <JourneyTimeline events={drill.journey} />
+      </div>
     </div>
   );
 }
 
-function TimelineItem({ tone, children }: { tone: "emerald" | "amber"; children: ReactNode }) {
-  const ring = { emerald: "border-primary", amber: "border-amber rounded-[2px]" }[tone];
+/** Confident slips and relapses of one trap; nothing when there are none. */
+function RiskPills({ row }: { row: DrillRow }) {
+  const { t } = useApp();
+  if (!row.confidentBlindSpots && !row.relapseCount) return null;
   return (
-    <li className="tnum relative flex flex-col pt-1.5 pb-2 pl-5 text-[0.8rem] [overflow-wrap:anywhere] before:absolute before:top-0 before:bottom-0 before:left-[4px] before:w-px before:bg-line-2">
-      <span aria-hidden="true" className={cn("absolute top-[11px] left-0 z-10 size-[9px] rounded-full border-2 bg-white", ring)} />
-      {children}
-    </li>
+    <div className="flex flex-wrap gap-1">
+      <ConfidentSlipPill count={row.confidentBlindSpots} />
+      {row.relapseCount > 0 && (
+        <Tag tone="active">
+          <RotateCcw className="size-3" aria-hidden="true" />
+          {t("relapsedCount")} ×{row.relapseCount}
+        </Tag>
+      )}
+    </div>
   );
 }

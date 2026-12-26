@@ -61,3 +61,10 @@ export function resolveStudentInput(raw: string, students: BootstrapStudent[]): 
   if (firstMatches.length === 1) return firstMatches[0]!.id;
   return q;
 }
+
+/** Whole calendar days from one YYYY-MM-DD to another; negative when `to` is earlier. */
+export function dayDelta(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) || 0;
+}
+
+export const localDigits = (n: number | string, lang: Lang) => (lang === "bn" ? String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]!) : String(n));

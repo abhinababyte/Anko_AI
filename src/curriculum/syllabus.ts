@@ -262,8 +262,10 @@ function examFocus(examId: ExamId, subjectId: SubjectId): { en: string[]; bn: st
 function titlesFor(examId: ExamId, subjectId: SubjectId) {
   const exam = EXAM_META[examId];
   const subject = SUBJECT_META[subjectId];
+  // the WBJEE board is "WBJEEB": naming both reads as a typo
+  const label = exam.board.startsWith(exam.shortEn) ? exam.shortEn : `${exam.board} ${exam.shortEn}`;
   return {
-    titleEn: `${exam.board} ${exam.shortEn} · ${subject.nameEn} — Official Syllabus (${CLASS_SCOPE[examId]})`,
+    titleEn: `${label} · ${subject.nameEn} — Official Syllabus (${CLASS_SCOPE[examId]})`,
     titleBn: `${exam.shortBn} · ${subject.nameBn} — সরকারি পাঠ্যসূচি (${SCOPE_BN[CLASS_SCOPE[examId]]})`,
   };
 }
@@ -271,14 +273,16 @@ function titlesFor(examId: ExamId, subjectId: SubjectId) {
 function buildSummary(examId: ExamId, subjectId: SubjectId, label: string, pdfRelativePath: string): string {
   const exam = EXAM_META[examId];
   const subject = SUBJECT_META[subjectId];
-  const { titleEn, titleBn } = titlesFor(examId, subjectId);
+  const { titleBn } = titlesFor(examId, subjectId);
   const scope = CLASS_SCOPE[examId];
   const focus = examFocus(examId, subjectId);
   const chapters = chaptersFor(examId, subjectId);
   const traps = Object.values(MISCONCEPTIONS).filter((m) => m.examId === examId && m.subjectId === subjectId);
 
   const out: string[] = [
-    `# ${titleEn}`,
+    // board + exam, as first uploaded: the upload's id is a hash of this text, so rewording the
+    // heading would add a second copy of the file to the shared space. The UI shows titlesFor() instead.
+    `# ${exam.board} ${exam.shortEn} · ${subject.nameEn} — Official Syllabus (${CLASS_SCOPE[examId]})`,
     `## ${titleBn}`,
     "",
     `- **Exam / পরীক্ষা:** ${exam.nameEn} — ${exam.nameBn}`,

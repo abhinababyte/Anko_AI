@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { cn } from "@/lib/utils";
 import type { Lang } from "@/lib/types";
+import { SCENE_SIZE } from "./lazy-polyhedron";
 
 interface MemoryNodeInfo {
   id: string;
@@ -76,6 +77,15 @@ const MEMORY_NODES: MemoryNodeInfo[] = [
 
 const STAGE_NODE_IDS = ["saved", "recalled", "mastered"] as const;
 
+/** Tag shown while the login card compares against a tutor without memory. */
+const NO_MEMORY_NODE: MemoryNodeInfo = {
+  ...MEMORY_NODES[0]!,
+  labelEn: "(a − b)² → a² − b²",
+  labelBn: "(a − b)² → a² − b²",
+  stateEn: "Not saved · Repeats next time",
+  stateBn: "সেভ হয়নি · আবার একই ভুল",
+};
+
 function PolyhedronScene({
   pointer,
   reducedMotion,
@@ -85,7 +95,7 @@ function PolyhedronScene({
   pointer: React.MutableRefObject<{ x: number; y: number }>;
   reducedMotion: boolean;
   targetNodeIdRef: React.MutableRefObject<string>;
-  onHoverNode: (id: string | null) => void;
+  onHoverNode: (id: string) => void;
 }) {
   const groupRef = useRef<THREE.Group>(null);
   const meshRefs = useRef<Record<string, THREE.Mesh | null>>({});
@@ -138,15 +148,16 @@ function PolyhedronScene({
   });
 
   return (
-    <group ref={groupRef}>
-      {/* Translucent warm paper core */}
+    // raised a little, so the tag below never hides the "recalled" node
+    <group ref={groupRef} position={[0, 0.2, 0]}>
+      {/* Translucent slate core */}
       <mesh geometry={coreGeometry}>
-        <meshStandardMaterial color="#F3EFE6" transparent opacity={0.38} roughness={0.85} metalness={0.05} />
+        <meshStandardMaterial color="#DCE5F0" transparent opacity={0.38} roughness={0.85} metalness={0.05} />
       </mesh>
 
-      {/* Fine Swiss graphite wireframe */}
+      {/* Fine slate wireframe */}
       <lineSegments geometry={wireGeometry}>
-        <lineBasicMaterial color="#9CA3AF" transparent opacity={0.45} />
+        <lineBasicMaterial color="#8494AB" transparent opacity={0.5} />
       </lineSegments>
 
       {/* Interactive misconception nodes */}
@@ -168,12 +179,7 @@ function PolyhedronScene({
             position={node.position}
             onPointerOver={(e) => {
               e.stopPropagation();
-              document.body.style.cursor = "pointer";
               onHoverNode(node.id);
-            }}
-            onPointerOut={() => {
-              document.body.style.cursor = "auto";
-              onHoverNode(null);
             }}
           >
             <sphereGeometry args={[0.105, 20, 20]} />
@@ -201,19 +207,28 @@ function PolyhedronScene({
 export function MemoryPolyhedron({
   lang,
   activeStageIndex = 0,
+  withMemory = true,
+  onStageSelect,
   className,
 }: {
   lang: Lang;
   activeStageIndex?: number;
+  withMemory?: boolean;
+  /** pointing at one of the three story nodes moves the trace card to that step as well */
+  onStageSelect?: (index: number) => void;
   className?: string;
 }) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const pointerRef = useRef({ x: 0, y: 0 });
   const targetNodeIdRef = useRef<string>(STAGE_NODE_IDS[activeStageIndex] ?? "saved");
 
-  const syncedId = STAGE_NODE_IDS[activeStageIndex] ?? "saved";
-  targetNodeIdRef.current = hoveredId ?? syncedId;
+  const syncedId = withMemory ? (STAGE_NODE_IDS[activeStageIndex] ?? "saved") : "saved";
+  targetNodeIdRef.current = syncedId;
+
+  const selectNode = (id: string) => {
+    const index = STAGE_NODE_IDS.findIndex((s) => s === id);
+    if (withMemory && index >= 0) onStageSelect?.(index);
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -221,13 +236,10 @@ export function MemoryPolyhedron({
     const sync = () => setReducedMotion(mq.matches);
     sync();
     mq.addEventListener("change", sync);
-    return () => {
-      mq.removeEventListener("change", sync);
-      document.body.style.cursor = "auto";
-    };
+    return () => mq.removeEventListener("change", sync);
   }, []);
 
-  const displayNode = MEMORY_NODES.find((n) => n.id === (hoveredId ?? syncedId)) ?? MEMORY_NODES[0];
+  const displayNode = withMemory ? (MEMORY_NODES.find((n) => n.id === syncedId) ?? MEMORY_NODES[0]!) : NO_MEMORY_NODE;
   const bn = lang === "bn";
 
   return (
@@ -243,12 +255,11 @@ export function MemoryPolyhedron({
       }}
       onPointerLeave={() => {
         pointerRef.current = { x: 0, y: 0 };
-        setHoveredId(null);
       }}
       aria-label="Interactive 3D misconception memory graph"
     >
-      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px] xl:h-[240px] xl:w-[260px] 2xl:h-[330px] 2xl:w-[350px]">
-        <Canvas camera={{ position: [0, 0, 3.65], fov: 40 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
+      <div className={SCENE_SIZE}>
+        <Canvas camera={{ position: [0, 0, 4.15], fov: 40 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
           <ambientLight intensity={1.15} />
           <directionalLight position={[4, 5, 4]} intensity={1.25} color="#FFFBEB" />
           <directionalLight position={[-4, -3, 2]} intensity={0.65} color="#CCFBF1" />
@@ -256,21 +267,22 @@ export function MemoryPolyhedron({
             pointer={pointerRef}
             reducedMotion={reducedMotion}
             targetNodeIdRef={targetNodeIdRef}
-            onHoverNode={setHoveredId}
+            onHoverNode={selectNode}
           />
         </Canvas>
       </div>
 
-      {/* Fixed-Dimension Floating Tag (w-[248px] h-[54px]) */}
+      {/* Fixed-size floating tag: never wider than the scene */}
       <div
+        data-testid="polyhedron-tag"
         className={cn(
-          "pointer-events-none absolute right-0 bottom-1 left-0 mx-auto flex h-[54px] w-[248px] flex-col items-center justify-center rounded-[9px] border bg-white/95 px-3 text-center shadow-[var(--shadow-card)] backdrop-blur-xs transition-opacity duration-300",
+          "pointer-events-none absolute right-0 bottom-0 left-0 mx-auto flex h-[44px] w-[204px] flex-col items-center justify-center rounded-[9px] border bg-white/95 px-2.5 text-center shadow-[var(--shadow-card)] backdrop-blur-xs transition-opacity duration-300",
           displayNode.tone === "teal"
-            ? "border-teal-line"
+            ? "border-emerald-line"
             : displayNode.tone === "amber"
               ? "border-amber-line"
               : displayNode.tone === "red"
-                ? "border-[#FECACA]"
+                ? "border-danger-line"
                 : "border-border"
         )}
       >
@@ -280,11 +292,11 @@ export function MemoryPolyhedron({
             className={cn(
               "size-1.5 shrink-0 rounded-full transition-colors duration-300",
               displayNode.tone === "red"
-                ? "bg-[#DC2626]"
+                ? "bg-destructive"
                 : displayNode.tone === "amber"
-                  ? "bg-amber"
+                  ? "bg-amber-fill"
                   : displayNode.tone === "teal"
-                    ? "bg-primary"
+                    ? "bg-emerald"
                     : "bg-foreground"
             )}
           />

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorBanner } from "@/components/bits";
-import { AppFooter, BrandLockup } from "@/components/brand";
+import { BrandLockup } from "@/components/brand";
 import { Field, TextInput } from "@/components/field-controls";
 
 import { TiltCard } from "@/components/tilt-card";
@@ -11,10 +11,13 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { EXAM_ORDER, examName, subjectName, subjectsOf } from "@/lib/curriculum";
 import { errorMessage, resolveStudentInput } from "@/lib/helpers";
+import { fill } from "@/lib/humanize";
 import type { BootstrapStudent, ExamId, Lang, Role, SubjectId, TeacherProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { RoleMismatchError, useApp } from "@/state/app-state";
+
 import { LazyMemoryPolyhedron } from "./lazy-polyhedron";
+import { LoginShowcase, ShowcaseAnchor } from "./login-showcase";
 import { MemoryTraceCard } from "./memory-trace-card";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -36,6 +39,11 @@ export function LoginPage() {
   useEffect(() => {
     if (lang !== "en") setLang("en");
   }, [lang, setLang]);
+  // The login page scrolls now, so the workspace must not open part-way down.
+  useEffect(() => () => window.scrollTo({ top: 0, behavior: "instant" }), []);
+  /** Shared by the trace card and the polyhedron, so both always tell the same step of the story. */
+  const [traceStageIndex, setTraceStageIndex] = useState(0);
+  const [traceWithMemory, setTraceWithMemory] = useState(true);
   const [role, setRole] = useState<Role>("student");
   const [studentInput, setStudentInput] = useState("");
   const [teacherInput, setTeacherInput] = useState("");
@@ -44,7 +52,7 @@ export function LoginPage() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [showFullRoster, setShowFullRoster] = useState(false);
   const [rosterQuery, setRosterQuery] = useState("");
-  const [traceStageIndex, setTraceStageIndex] = useState(0);
+
   const [studentExam, setStudentExam] = useState<ExamId>("madhyamik");
   const [teacherExam, setTeacherExam] = useState<ExamId | null>(null);
   const [teacherSubject, setTeacherSubject] = useState<SubjectId | null>(null);
@@ -75,6 +83,15 @@ export function LoginPage() {
   }, [examStudents, rosterQuery]);
 
   const teacherSubjects = subjectsOf(bootstrap, teacherExam);
+  // any teacher can open any class, so the tiles describe the exam picked above, from real counts
+  const teacherCohort = students.filter((s) => s.examId === teacherExam);
+  const teacherState = teacherExam
+    ? fill(t("tileTeacherExam"), {
+        exam: examName(bootstrap, teacherExam, lang),
+        n: teacherCohort.length,
+        stuck: teacherCohort.filter((s) => s.activeMisconceptions > 0).length,
+      })
+    : t("tileTeacherAny");
 
   const busy = pendingId !== null;
 
@@ -173,54 +190,48 @@ export function LoginPage() {
     void executeLogin(byName?.id ?? trimmed, "teacher");
   };
 
-  return (
-    <div className="relative flex min-h-dvh flex-col bg-background text-foreground">
-      {/* Faint radial-faded 24px Swiss math-notebook dot grid */}
-      <div aria-hidden="true" className="math-dot-grid pointer-events-none fixed inset-0 z-0" />
+  /** From the bottom of the page back to the sign-in card, ready to type or pick a profile. */
+  const returnToSignIn = () => {
+    if (window.matchMedia("(min-width: 1024px)").matches) {
+      window.scrollTo({ top: 0 });
+      document.getElementById(role === "student" ? "student-id-input" : "teacher-id-input")?.focus({ preventScroll: true });
+    } else {
+      // stacked layout: the card sits under the hero, and focusing the field would open the phone keyboard over the profiles
+      const card = document.querySelector('[aria-label="Workspace sign in"]');
+      if (!card) return;
+      window.scrollTo({ top: window.scrollY + card.getBoundingClientRect().top - 16 });
+      card.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    }
+  };
 
+  return (
+    <div className="login-slate-theme relative bg-background text-foreground">
+      {/* The hero fills one screen; the showcase starts below it */}
+      <div className="relative flex min-h-dvh flex-col">
+      <div aria-hidden="true" className="math-dot-grid pointer-events-none absolute inset-0 z-0" />
       {/* Single Slim Top Bar (h-14) */}
-      <header className="relative z-10 shrink-0 border-b border-border bg-[#F4F8FC]/92 backdrop-blur-[6px]">
+      <header className="relative z-10 shrink-0 border-b border-border bg-background/92 backdrop-blur-[6px]">
         <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
           <BrandLockup size="lg" />
-          {/* "How অঙ্ক AI learns" — three steps in one line; the full detail is in each step's tooltip */}
-          <ol aria-label={t("loginStepsLabel")} className="hidden min-w-0 items-center gap-2 md:flex lg:gap-3 xl:gap-4">
-            {(
-              [
-                ["01", t("loginStep1Title"), t("loginStep1Body")],
-                ["02", t("loginStep2Title"), t("loginStep2Body")],
-                ["03", t("loginStep3Title"), t("loginStep3Body")],
-              ] as const
-            ).map(([n, title, body], i) => (
-              <li key={n} className="flex shrink-0 items-center gap-2 lg:gap-3 xl:gap-4">
-                {i > 0 && <ArrowRight className="size-4 shrink-0 text-faint" aria-hidden="true" />}
-                <span
-                  title={body}
-                  className="inline-flex cursor-help items-baseline gap-1.5 rounded-full border border-border bg-white/70 px-3 py-1.5 whitespace-nowrap md:px-2.5 lg:gap-2 lg:px-4 xl:px-5"
-                >
-                  <span className="tnum font-mono text-[0.72rem] leading-none font-bold text-primary lg:text-[0.82rem] xl:text-[0.9rem]">{n}</span>
-                  <span className="text-[0.75rem] leading-none font-semibold text-foreground lg:text-[0.86rem] xl:text-[0.95rem]">{title}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
+          <ProcessStrip />
         </div>
       </header>
 
       {/* 12-Column Asymmetric Bento Editorial Stage inside 100dvh */}
       <main
         id="main-content"
-        className="relative z-10 mx-auto grid w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 flex-1 grid-cols-1 content-center items-center gap-6 py-6 sm:py-7 lg:grid-cols-12 lg:gap-8 lg:py-6 xl:gap-12 2xl:gap-16"
+        className="relative z-10 mx-auto grid w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 flex-1 grid-cols-1 content-center items-center gap-6 py-6 sm:py-7 lg:grid-cols-12 lg:gap-8 lg:py-3 xl:gap-12 2xl:gap-16"
       >
-        {/* Left Hero Column (Cols 1-7): Oversized Fraunces + 3D Memory Polyhedron + Dark-Charcoal Memory Trace Card */}
-        <div className="flex flex-col justify-center gap-4 lg:col-span-7 xl:gap-6 2xl:col-span-8">
-          <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1.35fr)_minmax(200px,0.85fr)] 2xl:grid-cols-[minmax(0,1.45fr)_minmax(360px,0.85fr)]">
+        {/* Left column: headline beside the 3D memory solid, then the navy Memory Trace card */}
+        <div className="flex min-w-0 flex-col justify-center gap-5 lg:col-span-7 2xl:col-span-8 2xl:gap-8">
+          <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_auto] xl:gap-6">
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, ease: EASE }}
               className="min-w-0"
             >
-              <h1 className="font-editorial mt-1.5 text-[1.75rem] leading-[1.08] font-semibold tracking-[-0.03em] text-foreground sm:text-[2.15rem] xl:text-[2.7rem] 2xl:text-[3.6rem]">
+              <h1 className="font-editorial text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.025em] text-foreground sm:text-[2.3rem] lg:text-[1.9rem] xl:text-[2.6rem] 2xl:text-[3.5rem]">
                 {bn ? (
                   t("loginHeadline")
                 ) : (
@@ -230,24 +241,48 @@ export function LoginPage() {
                   </>
                 )}
               </h1>
-              <p className="mt-2.5 max-w-[56ch] text-[0.86rem] leading-relaxed text-ink-2 sm:text-[0.92rem] xl:text-base 2xl:text-[1.12rem]">
+              <p className="mt-3.5 max-w-[35rem] text-[0.86rem] leading-relaxed text-ink-2 sm:text-[0.92rem] xl:text-base 2xl:text-[1.12rem]">
                 {t("loginLead")}
               </p>
             </motion.div>
 
-            {/* Interactive 3D Rotating Memory Polyhedron (zero boxy borders) */}
             <motion.div
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.34, delay: 0.05, ease: EASE }}
               className="flex items-center justify-center"
             >
-              <LazyMemoryPolyhedron lang={lang} activeStageIndex={traceStageIndex} />
+              <LazyMemoryPolyhedron
+                lang={lang}
+                activeStageIndex={traceStageIndex}
+                withMemory={traceWithMemory}
+                onStageSelect={setTraceStageIndex}
+              />
             </motion.div>
           </div>
 
-          {/* Sleek Dark-Charcoal Live Memory Trace Showcase Card */}
-          <MemoryTraceCard lang={lang} activeIndex={traceStageIndex} onStageChange={setTraceStageIndex} />
+          <div className="min-w-0">
+            <MemoryTraceCard
+              lang={lang}
+              activeIndex={traceStageIndex}
+              onStageChange={setTraceStageIndex}
+              withMemory={traceWithMemory}
+              onMemoryChange={setTraceWithMemory}
+            />
+            <div
+              data-testid="trace-caption"
+              className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-[0.72rem] leading-snug text-muted-foreground xl:flex-nowrap xl:whitespace-nowrap"
+            >
+              <p className="min-w-0">
+                <span aria-hidden="true" className="mr-2 inline-block size-1.5 rounded-full bg-emerald align-middle" />
+                <span className="font-semibold text-ink-2">{t("traceCaptionLead")}</span> ·{" "}
+                {/* the profiles sit beside the card on desktop and under it on smaller screens */}
+                <span className="hidden lg:inline">{t("traceCaptionRight")}</span>
+                <span className="lg:hidden">{t("traceCaptionBelow")}</span>
+              </p>
+              <span className="shrink-0 font-mono text-[0.68rem] font-semibold text-primary">{t("traceCaptionTag")}</span>
+            </div>
+          </div>
         </div>
 
         {/* Right Access Column (Cols 8-12): Architectural White Entry Card + 2x2 Student Grid + Bottom Status Strip */}
@@ -256,7 +291,7 @@ export function LoginPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, delay: 0.1, ease: EASE }}
           aria-label="Workspace sign in"
-          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-primary bg-white p-5 shadow-[0_18px_40px_-14px_rgba(22,33,58,0.22)] lg:col-span-5 xl:p-7 2xl:col-span-4 2xl:p-9"
+          className="flex flex-col justify-between rounded-[16px] border border-border border-t-2 border-t-primary bg-white p-5 shadow-[0_18px_40px_-14px_rgba(18,26,43,0.22)] lg:col-span-5 xl:p-7 2xl:col-span-4 2xl:p-9"
         >
           <div>
             {/* Role Tab Switcher */}
@@ -283,7 +318,7 @@ export function LoginPage() {
                       onClick={() => switchRole(item.id)}
                       disabled={busy}
                       className={cn(
-                        "relative flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-bold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary",
+                        "relative flex min-h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1 text-xs font-bold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring",
                         active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
                       )}
                     >
@@ -291,7 +326,7 @@ export function LoginPage() {
                         <motion.span
                           layoutId="login-role-pill"
                           transition={{ type: "spring", stiffness: 450, damping: 33 }}
-                          className="absolute inset-0 rounded-[7px] bg-white shadow-[0_1px_2px_rgb(20_23_26/0.08)]"
+                          className="absolute inset-0 rounded-[7px] bg-white shadow-[0_1px_2px_rgb(18_26_43/0.08)]"
                         />
                       )}
                       <Icon className={cn("relative z-10 size-3.5 shrink-0", active ? "text-primary" : "text-muted-foreground")} aria-hidden="true" />
@@ -363,7 +398,7 @@ export function LoginPage() {
                         type="button"
                         onClick={() => setShowFullRoster((v) => !v)}
                         aria-expanded={showFullRoster}
-                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <ChevronDown className={cn("size-3.5 transition-transform duration-150", showFullRoster && "rotate-180")} aria-hidden="true" />
                         {showFullRoster ? t("hideRosterToggle") : `${t("allRosterToggle")} (${examStudents.length})`}
@@ -402,7 +437,7 @@ export function LoginPage() {
                               onChange={(e) => setRosterQuery(e.target.value)}
                               placeholder={t("searchCohortPlaceholder")}
                               aria-label={t("searchCohortPlaceholder")}
-                              className="h-8 w-full rounded-[8px] border border-border bg-white pr-3 pl-8 text-xs font-medium outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                              className="h-8 w-full rounded-[8px] border border-border bg-white pr-3 pl-8 text-xs font-medium outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
                             />
                           </div>
                           <div className="mt-2 grid max-h-28 grid-cols-1 gap-1.5 overflow-auto pr-0.5 sm:grid-cols-2">
@@ -462,7 +497,7 @@ export function LoginPage() {
                             setFieldError(null);
                           }}
                           className={cn(
-                            "min-h-8 cursor-pointer rounded-[7px] border px-2.5 py-1 text-xs font-semibold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
+                            "min-h-8 cursor-pointer rounded-[7px] border px-2.5 py-1 text-xs font-semibold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50",
                             on ? "border-primary bg-primary text-white" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
                           )}
                         >
@@ -517,17 +552,18 @@ export function LoginPage() {
                           type="button"
                           disabled={busy}
                           onClick={() => void executeLogin(tp.id, "teacher")}
-                          className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] border-border border-l-primary/40 bg-paper px-3 text-left transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-l-primary hover:bg-white active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-60"
+                          className="flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] border-border border-l-primary/40 bg-paper px-3 text-left transition-[transform,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-l-primary hover:bg-white active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60"
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <UserCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                            <span className="truncate text-xs font-bold text-foreground">{bn ? tp.nameBn : tp.name}</span>
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-1.5">
+                              <UserCheck className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                              <span className="truncate text-xs font-bold text-foreground">{bn ? tp.nameBn : tp.name}</span>
+                            </span>
+                            <span data-testid="tile-state" className="tnum mt-0.5 block text-[0.68rem] leading-tight font-medium text-muted-foreground">
+                              {teacherState}
+                            </span>
                           </span>
-                          {pendingId === tp.id ? (
-                            <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />
-                          ) : (
-                            <span className="font-mono text-[0.66rem] text-muted-foreground">{tp.id}</span>
-                          )}
+                          {pendingId === tp.id && <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />}
                         </button>
                       </TiltCard>
                     ))}
@@ -545,15 +581,46 @@ export function LoginPage() {
             <span aria-hidden="true">·</span>
             <span>3 Languages</span>
             <span aria-hidden="true">·</span>
-            <span className="font-semibold text-primary">2/2 Mastery Rule</span>
+            <span className="font-semibold text-emerald">2/2 Mastery Rule</span>
           </footer>
         </motion.section>
       </main>
 
-      <div className="relative z-10 mx-auto w-full max-w-[1680px] px-4 pb-4 sm:px-8 lg:px-12">
-        <AppFooter />
+      <div className="relative z-10 flex shrink-0 justify-center pb-3 lg:pb-2">
+        <ShowcaseAnchor />
       </div>
+      </div>
+
+      <LoginShowcase onChooseProfile={returnToSignIn} />
     </div>
+  );
+}
+
+const PROCESS_STEPS = [
+  { n: "01", key: "loginStepSave", tone: "text-primary" },
+  { n: "02", key: "loginStepRecall", tone: "text-terra" },
+  { n: "03", key: "loginStepRetire", tone: "text-emerald" },
+] as const;
+
+/** The whole loop in one quiet line: save, recall, retire. Hidden on phones. */
+function ProcessStrip() {
+  const { t } = useApp();
+  return (
+    <ol
+      aria-label={t("loginStepsLabel")}
+      data-testid="process-strip"
+      className="hidden items-center gap-2.5 rounded-full border border-border bg-white px-4 py-1.5 text-xs font-medium whitespace-nowrap text-ink-2 md:flex"
+    >
+      {PROCESS_STEPS.map((step, i) => (
+        <li key={step.n} className="flex items-center gap-2.5">
+          {i > 0 && <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          <span className="flex items-baseline gap-1.5">
+            <span className={cn("tnum font-mono text-[0.7rem] font-bold", step.tone)}>{step.n}</span>
+            {t(step.key)}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -589,8 +656,8 @@ function ExamPills({
             disabled={disabled}
             onClick={() => onChange(id)}
             className={cn(
-              "min-h-8 cursor-pointer truncate rounded-[7px] border px-2 py-1 text-xs font-bold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50",
-              on ? "border-primary bg-cobalt-tint text-cobalt-ink" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
+              "min-h-8 cursor-pointer truncate rounded-[7px] border px-2 py-1 text-xs font-bold transition-colors active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50",
+              on ? "border-primary bg-cobalt-tint text-primary" : "border-border bg-background text-ink-2 hover:border-line-2 hover:bg-white"
             )}
           >
             {examName(bootstrap, id, lang) || id}
@@ -612,9 +679,16 @@ function StudentChip({
   disabled: boolean;
   onSelect: () => void;
 }) {
+  const { t } = useApp();
   const firstName = student.name.split(" ")[0] ?? student.name;
-  const isFresh = student.id === "arjun" && student.attemptCount === 0;
-  const sub = isFresh ? "Fresh Start" : student.language === "bn" ? "Bengali" : `${student.activeMisconceptions} Active`;
+  const isFresh = student.attemptCount === 0;
+  const traps = student.activeMisconceptions;
+  /** What this profile shows, from the live counts in /api/bootstrap. */
+  const state = isFresh
+    ? t("tileFresh")
+    : traps === 0
+      ? fill(t("tileClear"), { n: student.attemptCount })
+      : fill(t(traps === 1 ? "tileTrapOne" : "tileTraps"), { n: traps, note: t(student.language === "bn" ? "tileBengali" : "tileRecall") });
 
   return (
     <TiltCard maxTilt={2.4} scale={1.01} disabled={disabled} className="rounded-[9px]">
@@ -623,28 +697,28 @@ function StudentChip({
         onClick={onSelect}
         disabled={disabled}
         className={cn(
-          "flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] px-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-8px_rgba(20,23,26,0.14)] active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-60",
+          "flex h-[52px] w-full cursor-pointer items-center justify-between gap-2 rounded-[9px] border border-l-[2.5px] px-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-[0_6px_16px_-8px_rgba(18,26,43,0.14)] active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60",
           isFresh
             ? "border-teal-line border-l-primary bg-cobalt-tint/55 hover:border-primary"
             : "border-border border-l-primary/40 bg-paper hover:border-line-2 hover:border-l-primary hover:bg-white"
         )}
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0">
+          <span className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className={cn("size-1.5 shrink-0 rounded-full", isFresh ? "bg-primary" : traps > 0 ? "bg-amber-fill" : "bg-emerald")}
+            />
+            <span className="truncate text-xs font-bold text-foreground">{firstName}</span>
+          </span>
           <span
-            aria-hidden="true"
-            className={cn("size-1.5 shrink-0 rounded-full", isFresh ? "bg-primary" : student.activeMisconceptions > 0 ? "bg-amber" : "bg-faint")}
-          />
-          <span className="truncate text-xs font-bold text-foreground">{firstName}</span>
-        </div>
-
-        <span
-          className={cn(
-            "tnum shrink-0 font-mono text-[0.68rem] font-semibold",
-            isFresh || student.language === "bn" ? "text-primary" : "text-terra"
-          )}
-        >
-          {loading ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : sub}
+            data-testid="tile-state"
+            className={cn("tnum mt-0.5 block text-[0.68rem] leading-tight font-medium", isFresh ? "text-primary" : traps > 0 ? "text-terra" : "text-emerald")}
+          >
+            {state}
+          </span>
         </span>
+        {loading && <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />}
       </button>
     </TiltCard>
   );

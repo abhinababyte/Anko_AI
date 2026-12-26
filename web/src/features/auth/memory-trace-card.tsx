@@ -1,8 +1,10 @@
 import { ArrowRight, Check, Pause, Play, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useState } from "react";
+import { ToggleGroup } from "radix-ui";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type { Lang } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useApp } from "@/state/app-state";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -11,6 +13,8 @@ type TraceStageId = "saved" | "recalled" | "mastered";
 interface TraceStage {
   id: TraceStageId;
   pillEn: string;
+  /** phones: the full label doesn't fit a third of the card */
+  pillShortEn?: string;
   pillBn: string;
   streak: number;
   streakLabelEn: string;
@@ -21,59 +25,58 @@ const STAGES: TraceStage[] = [
   {
     id: "saved",
     pillEn: "01 Saved to Memory",
+    pillShortEn: "01 Saved",
     pillBn: "০১ সেভ হয়েছে",
     streak: 0,
-    streakLabelEn: "Mastery streak: 0 of 2",
-    streakLabelBn: "মাস্টারি স্ট্রিক: ০ / ২",
+    streakLabelEn: "0 of 2",
+    streakLabelBn: "০ / ২",
   },
   {
     id: "recalled",
     pillEn: "02 Recalled",
     pillBn: "০২ পুনরুদ্ধার",
     streak: 1,
-    streakLabelEn: "Mastery streak: 1 of 2",
-    streakLabelBn: "মাস্টারি স্ট্রিক: ১ / ২",
+    streakLabelEn: "1 of 2",
+    streakLabelBn: "১ / ২",
   },
   {
     id: "mastered",
     pillEn: "03 Mastered",
     pillBn: "০৩ আয়ত্ত",
     streak: 2,
-    streakLabelEn: "Mastery streak: 2 of 2 · Retired",
-    streakLabelBn: "মাস্টারি স্ট্রিক: ২ / ২ · রিটায়ার্ড",
+    streakLabelEn: "2 of 2 · Retired",
+    streakLabelBn: "২ / ২ · রিটায়ার্ড",
   },
 ];
 
+/** The login hero: one real mistake saved, recalled and retired, next to the same student without memory. */
 export function MemoryTraceCard({
   lang,
-  activeIndex: controlledIndex,
-  onStageChange,
+  activeIndex,
+  onStageChange: setStage,
+  withMemory,
+  onMemoryChange: setWithMemory,
 }: {
   lang: Lang;
-  activeIndex?: number;
-  onStageChange?: (idx: number) => void;
+  /** stage and mode live in the login page, which shows the same step in the polyhedron */
+  activeIndex: number;
+  onStageChange: Dispatch<SetStateAction<number>>;
+  /** false = the stateless baseline: stages lock, and the same slots show the repeated mistake */
+  withMemory: boolean;
+  onMemoryChange: (on: boolean) => void;
 }) {
+  const { t } = useApp();
   const reduce = useReducedMotion();
-  const [internalIndex, setInternalIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const bn = lang === "bn";
 
-  const activeIndex = controlledIndex ?? internalIndex;
-  const setStage = (idx: number) => {
-    setInternalIndex(idx);
-    onStageChange?.(idx);
-  };
 
   useEffect(() => {
-    if (reduce || paused || hovered) return;
-    const id = window.setInterval(() => {
-      const next = (activeIndex + 1) % STAGES.length;
-      setInternalIndex(next);
-      onStageChange?.(next);
-    }, 2400);
+    if (reduce || paused || hovered || !withMemory) return;
+    const id = window.setInterval(() => setStage((i) => (i + 1) % STAGES.length), 2400);
     return () => window.clearInterval(id);
-  }, [reduce, paused, hovered, activeIndex, onStageChange]);
+  }, [reduce, paused, hovered, withMemory, setStage]);
 
   const stage = STAGES[activeIndex] ?? STAGES[0];
 
@@ -85,31 +88,61 @@ export function MemoryTraceCard({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       aria-label="Live memory trace example"
-      className="w-full overflow-hidden rounded-[14px] border border-[#2A2F36] bg-[#14171A] text-[#FBF9F5] shadow-[var(--shadow-float)]"
+      data-memory={withMemory ? "on" : "off"}
+      className="relative w-full overflow-hidden rounded-[18px] border border-[#26334D] bg-chalkboard text-[#F7F5F0] shadow-[var(--shadow-float)]"
     >
       {/* Top Bar: Title Left + Fixed-Width 3-Stage Tabs & Live/Paused Button Right */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-2 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 border-b border-white/10 px-4 py-2.5 sm:px-5">
         <div className="flex items-center gap-2">
           <span
             className={cn(
               "size-2 shrink-0 rounded-full transition-colors duration-300",
-              stage.id === "mastered" ? "bg-[#14B8A6]" : "bg-[#D97706]"
+              !withMemory ? "bg-[#E5566A]" : stage.id === "mastered" ? "bg-[#4ADE80]" : "bg-[#C96A0B]"
             )}
             aria-hidden="true"
           />
-          <span className="font-mono text-[0.64rem] font-semibold tracking-[0.07em] text-[#D1D5DB] whitespace-nowrap">
+          <span className="font-mono text-[0.7rem] font-semibold tracking-[0.06em] text-[#E2DDD3] whitespace-nowrap">
             {bn ? "মেমরি ট্রেস · বীজগণিত" : "MEMORY TRACE · ALGEBRAIC IDENTITIES"}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+
+        <ToggleGroup.Root
+          type="single"
+          value={withMemory ? "on" : "off"}
+          onValueChange={(v) => v && setWithMemory(v === "on")}
+          aria-label={t("traceModeLabel")}
+          className="inline-flex shrink-0 gap-0.5 rounded-[9px] border border-white/15 bg-white/[0.04] p-0.5"
+        >
+          {(["on", "off"] as const).map((mode) => {
+            const active = withMemory === (mode === "on");
+            return (
+              <ToggleGroup.Item
+                key={mode}
+                value={mode}
+                className={cn(
+                  "cursor-pointer rounded-[7px] px-3 py-1 text-[0.76rem] leading-[1.25] font-bold whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-[#1A93DF]",
+                  active
+                    ? mode === "on"
+                      ? "bg-[#0E5A6D] text-white"
+                      : "bg-[#9F1239] text-[#FFE4E6]"
+                    : "text-[#B9B3A6] hover:text-white"
+                )}
+              >
+                {t(mode === "on" ? "traceWithMemory" : "traceWithoutMemory")}
+              </ToggleGroup.Item>
+            );
+          })}
+        </ToggleGroup.Root>
+
+        <div className={cn("flex w-full items-center gap-1.5 transition-opacity duration-300", !withMemory && "opacity-40")}>
           <div
-            className="grid w-full grid-cols-3 gap-0.5 rounded-[7px] border border-white/10 bg-white/[0.04] p-0.5 sm:w-[390px] sm:shrink-0"
+            className="grid min-w-0 flex-1 grid-cols-3 gap-0.5 rounded-[8px] border border-white/10 bg-white/[0.04] p-0.5"
             role="tablist"
             aria-label="Memory trace stages"
           >
             {STAGES.map((s, idx) => {
-              const active = idx === activeIndex;
+              const active = withMemory && idx === activeIndex;
               const isMastered = s.id === "mastered";
               return (
                 <button
@@ -117,19 +150,29 @@ export function MemoryTraceCard({
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  disabled={!withMemory}
                   onClick={() => setStage(idx)}
                   className={cn(
-                    "w-full cursor-pointer truncate rounded-[5px] px-1.5 py-1 text-center font-mono text-[0.62rem] font-semibold whitespace-nowrap transition-all duration-300 ease-out",
+                    "w-full cursor-pointer rounded-[6px] px-0.5 py-1 text-center sm:px-1.5 disabled:pointer-events-none font-mono text-[0.62rem] sm:text-[0.72rem] font-semibold whitespace-nowrap transition-all duration-300 ease-out",
                     active
                       ? isMastered
-                        ? "bg-[#0B5E73] text-[#5EEAD4]"
+                        ? "bg-[#2F6B4F] text-[#BBF7D0]"
                         : s.id === "recalled"
-                          ? "bg-[#D97706]/25 text-[#FCD34D]"
+                          ? "bg-[#C96A0B]/25 text-[#FCD34D]"
                           : "bg-white/15 text-white"
-                      : "text-[#9CA3AF] hover:text-white"
+                      : "text-[#B9B3A6] hover:text-white"
                   )}
                 >
-                  {bn ? s.pillBn : s.pillEn}
+                  {bn ? (
+                    s.pillBn
+                  ) : s.pillShortEn ? (
+                    <>
+                      <span className="sm:hidden">{s.pillShortEn}</span>
+                      <span className="hidden sm:inline">{s.pillEn}</span>
+                    </>
+                  ) : (
+                    s.pillEn
+                  )}
                 </button>
               );
             })}
@@ -138,58 +181,98 @@ export function MemoryTraceCard({
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
+            disabled={!withMemory}
             aria-label={paused ? "Resume stage cycling" : "Pause stage cycling"}
-            className="inline-flex h-[26px] w-[74px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[6px] border border-white/10 bg-white/[0.04] text-center font-mono text-[0.63rem] font-semibold text-[#D1D5DB] transition-colors duration-200 hover:border-white/25 hover:text-white"
+            className="disabled:pointer-events-none inline-flex h-7 w-[74px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[6px] border border-white/10 bg-white/[0.04] text-center font-mono text-[0.63rem] font-semibold text-[#E2DDD3] transition-colors duration-200 hover:border-white/25 hover:text-white"
           >
-            {paused ? <Play className="size-2.5 shrink-0" aria-hidden="true" /> : <Pause className="size-2.5 shrink-0" aria-hidden="true" />}
-            <span>{paused ? "Paused" : "Live"}</span>
+            {paused || !withMemory ? <Play className="size-2.5 shrink-0" aria-hidden="true" /> : <Pause className="size-2.5 shrink-0" aria-hidden="true" />}
+            <span>{paused || !withMemory ? "Paused" : "Live"}</span>
           </button>
         </div>
       </div>
 
       {/* Card Interior: Locked Dimensions so Zero Width/Height Jumping Occurs */}
-      <div className="flex flex-col justify-between gap-3 px-4 py-3 sm:px-5 lg:flex-row lg:items-center">
+      <div className="px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
-          {/* Single Horizontal Equation Line */}
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 font-mono [&>*]:whitespace-nowrap text-[0.82rem] font-bold sm:gap-x-2 sm:text-[0.88rem] 2xl:text-[0.95rem]">
-            <span className="shrink-0 text-[#E5E7EB]">(a - b)²</span>
-            <ArrowRight className="size-3 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
-            <span
+          {/* Equation line. Both modes share one grid cell, so switching never changes the row height */}
+          <div className="grid font-mono text-[0.86rem] font-bold sm:text-[1.05rem] xl:text-[1.12rem] 2xl:text-[1.3rem]">
+            <div
+              aria-hidden={!withMemory}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 line-through transition-all duration-300",
-                stage.id === "saved"
-                  ? "border-[#EF4444]/70 bg-[#EF4444]/25 text-[#FECACA] ring-1 ring-[#EF4444]/40"
-                  : "border-[#EF4444]/25 bg-[#EF4444]/10 text-[#FCA5A5]/70"
+                "flex flex-wrap items-center gap-x-1.5 gap-y-2 transition-opacity duration-300 [grid-area:1/1] sm:gap-x-2 [&>*]:whitespace-nowrap",
+                !withMemory && "invisible opacity-0"
               )}
             >
-              <X className="size-3 shrink-0" aria-hidden="true" />
-              a² - b²
-            </span>
-            <ArrowRight className="size-3 shrink-0 text-[#14B8A6]" aria-hidden="true" />
-            <span
+              <span className="shrink-0 text-[#F7F5F0]">(a - b)²</span>
+              <ArrowRight className="size-3 shrink-0 text-[#B9B3A6]" aria-hidden="true" />
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 line-through transition-all duration-300",
+                  stage.id === "saved"
+                    ? "border-[#E5566A]/70 bg-[#E5566A]/25 text-[#FECACA] ring-1 ring-[#E5566A]/40"
+                    : "border-[#E5566A]/25 bg-[#E5566A]/10 text-[#FCA5A5]/70"
+                )}
+              >
+                <X className="size-3 shrink-0" aria-hidden="true" />
+                a² - b²
+              </span>
+              <ArrowRight className="size-3 shrink-0 text-[#4ADE80]" aria-hidden="true" />
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-all duration-300",
+                  stage.id === "mastered"
+                    ? "border-[#4ADE80]/70 bg-[#2F6B4F]/60 text-[#BBF7D0] ring-1 ring-[#4ADE80]/40"
+                    : "border-[#4ADE80]/25 bg-[#2F6B4F]/20 text-[#BBF7D0]/70"
+                )}
+              >
+                <Check className="size-3 shrink-0" aria-hidden="true" />
+                a² - 2ab + b²
+              </span>
+            </div>
+            <div
+              aria-hidden={withMemory}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 transition-all duration-300",
-                stage.id === "mastered"
-                  ? "border-[#14B8A6]/70 bg-[#0B5E73]/60 text-[#5EEAD4] ring-1 ring-[#14B8A6]/40"
-                  : "border-[#14B8A6]/25 bg-[#0B5E73]/20 text-[#5EEAD4]/70"
+                "flex flex-wrap content-start items-center gap-x-1.5 gap-y-2 transition-opacity duration-300 [grid-area:1/1] sm:gap-x-2 [&>*]:whitespace-nowrap",
+                withMemory && "invisible opacity-0"
               )}
             >
-              <Check className="size-3 shrink-0" aria-hidden="true" />
-              a² - 2ab + b²
-            </span>
+              <span className="shrink-0 text-[#F7F5F0]">(a - b)²</span>
+              <ArrowRight className="size-3 shrink-0 text-[#B9B3A6]" aria-hidden="true" />
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-[#E5566A]/70 bg-[#E5566A]/25 px-2 py-0.5 text-[#FECDD3] ring-1 ring-[#E5566A]/40">
+                <X className="size-3 shrink-0" aria-hidden="true" />
+                a² - b²
+              </span>
+              <span className="shrink-0 text-[#FDA4AF]">{t("traceRepeated")}</span>
+            </div>
           </div>
 
-          {/* Fixed-Dimension Explanation Slot (w-[410px] h-[72px]) */}
-          <div className="mt-1.5 flex h-[72px] w-full max-w-[410px] shrink-0 items-center lg:w-[410px]">
+        </div>
+
+        <div className="mt-3 flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+          {/* Fixed-height explanation slot */}
+          <div className="flex h-[66px] w-full min-w-0 max-w-[440px] items-center xl:h-[60px]">
             <AnimatePresence mode="wait" initial={false}>
-              {stage.id === "saved" && (
+              {!withMemory && (
+                <motion.p
+                  key="without-memory"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.22, ease: "easeOut" }}
+                  className="text-xs leading-snug text-[#FECDD3]"
+                >
+                  {t("traceOffExplain")}
+                </motion.p>
+              )}
+
+              {withMemory && stage.id === "saved" && (
                 <motion.p
                   key="saved"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.22, ease: "easeOut" }}
-                  className="text-xs leading-snug text-[#D1D5DB]"
+                  className="text-xs leading-snug text-[#E2DDD3]"
                 >
                   {bn
                     ? "রোহান ১০ ডিসে ২০২৬ তারিখে মধ্যপদ (-2ab) বাদ দিয়েছিল।"
@@ -197,14 +280,14 @@ export function MemoryTraceCard({
                 </motion.p>
               )}
 
-              {stage.id === "recalled" && (
+              {withMemory && stage.id === "recalled" && (
                 <motion.div
                   key="recalled"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.22, ease: "easeOut" }}
-                  className="flex w-full flex-col gap-0.5 rounded-[8px] border border-[#D97706]/45 bg-[#D97706]/15 px-3 py-2 text-xs"
+                  className="flex w-full flex-col gap-0.5 rounded-[8px] border border-[#C96A0B]/45 bg-[#C96A0B]/15 px-3 py-1.5 text-xs"
                 >
                   <span className="inline-flex items-center gap-1 font-bold text-[#FCD34D]">
                     <Sparkles className="size-3 shrink-0" aria-hidden="true" />
@@ -218,14 +301,14 @@ export function MemoryTraceCard({
                 </motion.div>
               )}
 
-              {stage.id === "mastered" && (
+              {withMemory && stage.id === "mastered" && (
                 <motion.p
                   key="mastered"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.22, ease: "easeOut" }}
-                  className="text-xs leading-snug text-[#A7F3D0]"
+                  className="text-xs leading-snug text-[#BBF7D0]"
                 >
                   {bn
                     ? "টানা ২টি স্বাধীন সঠিক সমাধানের পর রিটায়ার্ড হয়েছে।"
@@ -234,26 +317,28 @@ export function MemoryTraceCard({
               )}
             </AnimatePresence>
           </div>
-        </div>
 
-        {/* Locked Mastery Status Box (w-[235px] h-[72px] shrink-0) */}
-        <div className="flex h-[72px] w-full shrink-0 items-center justify-between gap-2.5 rounded-[10px] border border-white/10 bg-white/[0.04] px-3.5 py-2 lg:w-[235px]">
+          {/* Locked mastery meter */}
+          <div className="flex h-[60px] w-full shrink-0 items-center justify-between gap-2.5 rounded-[12px] border border-white/10 bg-white/[0.04] px-4 py-1 lg:w-[250px]">
           <div className="min-w-0 text-left">
-            <div className="font-mono text-[0.62rem] tracking-[0.06em] text-[#9CA3AF] uppercase">
-              {bn ? "মাস্টারি স্ট্যাটাস" : "Mastery Status"}
+            <div className="font-mono text-[0.62rem] tracking-[0.06em] text-[#B9B3A6] uppercase">
+              {!withMemory ? t("traceWithoutMemory") : bn ? "মাস্টারি স্ট্যাটাস" : "Mastery Streak"}
             </div>
             <div
               className={cn(
-                "tnum truncate font-mono text-xs font-bold transition-colors duration-300",
-                stage.id === "mastered"
-                  ? "text-[#5EEAD4]"
-                  : stage.id === "recalled"
-                    ? "text-[#FCD34D]"
-                    : "text-[#E5E7EB]"
+                "tnum font-mono text-sm font-bold whitespace-nowrap transition-colors duration-300",
+                !withMemory
+                  ? "text-[#FDA4AF]"
+                  : stage.id === "mastered"
+                    ? "text-[#BBF7D0]"
+                    : stage.id === "recalled"
+                      ? "text-[#FCD34D]"
+                      : "text-[#F7F5F0]"
               )}
             >
-              {bn ? stage.streakLabelBn : stage.streakLabelEn}
+              {!withMemory ? t("traceOffStatus") : bn ? stage.streakLabelBn : stage.streakLabelEn}
             </div>
+            {!withMemory && <div className="text-[0.62rem] leading-tight whitespace-nowrap text-[#B9B3A6]">{t("traceOffStatusNote")}</div>}
           </div>
 
           <span className="inline-flex shrink-0 gap-1" aria-hidden="true">
@@ -261,16 +346,19 @@ export function MemoryTraceCard({
               <span
                 key={dot}
                 className={cn(
-                  "size-2.5 rounded-full transition-colors duration-300",
-                  dot < stage.streak
-                    ? stage.id === "mastered"
-                      ? "bg-[#14B8A6]"
-                      : "bg-[#F59E0B]"
-                    : "border border-white/30 bg-transparent"
+                  "size-3.5 rounded-full transition-colors duration-300",
+                  !withMemory
+                    ? "border border-[#E5566A]/60 bg-transparent"
+                    : dot < stage.streak
+                      ? stage.id === "mastered"
+                        ? "bg-[#4ADE80]"
+                        : "bg-[#FCD34D]"
+                      : "border border-white/30 bg-transparent"
                 )}
               />
             ))}
           </span>
+        </div>
         </div>
       </div>
     </motion.section>

@@ -1,5 +1,6 @@
 import { Component, lazy, Suspense, useState, type ReactNode } from "react";
 import type { Lang } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 // three.js + @react-three/fiber are ~1 MB: load them in their own chunk, only on the login page.
 const MemoryPolyhedron = lazy(() => import("./memory-polyhedron").then((m) => ({ default: m.MemoryPolyhedron })));
@@ -13,12 +14,14 @@ function hasWebGL(): boolean {
   }
 }
 
-/** Same footprint as the 3D scene, so the layout never jumps while it loads or if it can't run. */
+/** One footprint for the 3D scene and its placeholder, so the layout never jumps while it loads or if it can't run. */
+export const SCENE_SIZE = "h-[176px] w-[212px] xl:h-[190px] 2xl:h-[250px] 2xl:w-[270px]";
+
 function PolyhedronPlaceholder() {
   return (
     <div className="relative flex items-center justify-center" aria-hidden="true">
-      <div className="h-[190px] w-[210px] sm:h-[210px] sm:w-[230px] xl:h-[240px] xl:w-[260px] 2xl:h-[330px] 2xl:w-[350px]">
-        <div className="mx-auto mt-6 size-[140px] rotate-45 rounded-[28px] border border-line-2 bg-paper-2/70 sm:size-[150px]" />
+      <div className={cn("grid place-items-center", SCENE_SIZE)}>
+        <div className="size-[104px] rotate-45 rounded-[22px] border border-line-2 bg-paper-2/70 2xl:size-[140px]" />
       </div>
     </div>
   );
@@ -38,7 +41,7 @@ class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-export function LazyMemoryPolyhedron(props: { lang: Lang; activeStageIndex?: number; className?: string }) {
+export function LazyMemoryPolyhedron(props: { lang: Lang; activeStageIndex?: number; withMemory?: boolean; onStageSelect?: (index: number) => void; className?: string }) {
   const [webgl] = useState(hasWebGL);
   if (!webgl) return <PolyhedronPlaceholder />;
   return (

@@ -36,7 +36,7 @@ export function Segmented<T extends string>({
             value={o.value}
             lang={o.lang}
             className={cn(
-              "relative cursor-pointer rounded-[8px] font-semibold transition-colors duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-primary",
+              "relative cursor-pointer rounded-[8px] font-semibold transition-colors duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-ring",
               active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-[0.8rem]"
             )}
@@ -45,7 +45,7 @@ export function Segmented<T extends string>({
               <motion.span
                 layoutId={`seg-${pillId}`}
                 transition={{ type: "spring", stiffness: 460, damping: 34 }}
-                className="absolute inset-0 rounded-[8px] bg-paper-sheet shadow-[0_1px_2px_rgb(24_24_27/0.08),0_0_0_1px_var(--border)]"
+                className="absolute inset-0 rounded-[8px] bg-paper-sheet shadow-[0_1px_2px_rgb(18_26_43/0.08),0_0_0_1px_var(--border)]"
               />
             )}
             <span className="relative z-10">{o.label}</span>

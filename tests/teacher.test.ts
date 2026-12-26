@@ -20,6 +20,7 @@ process.env.SESSION_SECRET ??= "test-secret-0123456789abcdef0123456789abcdef";
 const auth = await import("../src/auth.js");
 const data = await import("../src/data.js");
 const memory = await import("../src/memory.js");
+const humanize = await import("../src/humanize.js");
 const tutor = await import("../src/tutor.js");
 const { CohortStore } = await import("../src/store.js");
 const { createApp } = await import("../src/server.js");
@@ -691,6 +692,148 @@ await test("7. POST /api/teacher/ask: read-only class-prep copilot, locked to th
     server.close();
     await store.stop();
   }
+});
+
+// ---------------------------------------------------------------------------
+await test("8. confidence reaches Geniffy labels and the teacher view; reopen after mastery counts as a relapse", async () => {
+  const fake = new FakeMemory();
+  const store = new CohortStore({ file: stateFile(), memory: fake, reconcileIntervalMs: 60_000 });
+  await store.load();
+  await tutor.resetDemoCohort(store);
+  const tag = "bracket_expansion_power";
+  const scope = { examId: "madhyamik", subjectId: "mathematics" } as const;
+  const row = () => [...drill().active, ...drill().mastered].find((r) => r.misconceptionId === tag)!;
+  const drill = () => tutor.getTeacherStudentDrilldown("rohan", store, scope);
+  const ranked = async () => (await tutor.getTeacherBatchOverview("en", store, scope)).rankedMisconceptions.find((r) => r.misconception.id === tag)!;
+  const go = (questionId: string, studentAnswer: string, sessionDate: string, confidence?: "sure" | "unsure") =>
+    tutor.submitAttempt({ studentId: "rohan", questionId, studentAnswer, reasoning: "", sessionDate, confidence }, store);
+
+  // the seeded history has no ratings
+  assert.deepEqual([row().status, row().confidentBlindSpots, row().relapseCount, row().lastConfidence], ["mastered", 0, 0, null]);
+  assert.equal((await ranked()).confidentBlindSpots, 0);
+  assert.equal(drill().journey.length, drill().timeline.length);
+
+  const wrong = await go("iden_1", "a² - b²", "2026-12-14", "sure");
+  const right = await go("iden_2", "x² + 6x + 9", "2026-12-15", "unsure");
+  await go("iden_3", "4y² - 20y + 25", "2026-12-16");
+  await store.tick();
+  await store.flush();
+  const labels = (id: string | null) => memory.deterministicLabels(fake.calls.find((c) => c.opts.externalId === `attempt:${id}`)!.opts.labels);
+  const w = labels(wrong.attempt.id);
+  assert.deepEqual([w.confidence, w.confident_slip, w.fragile_solve], ["sure", "true", undefined]);
+  const r = labels(right.attempt.id);
+  assert.deepEqual([r.confidence, r.confident_slip, r.fragile_solve], ["unsure", undefined, "true"]);
+  const plain = fake.calls.find((c) => c.opts.labels.question_id === "iden_3")!.opts.labels;
+  assert.ok(!("confidence" in plain) && !("confident_slip" in plain) && !("fragile_solve" in plain), "no labels without a rating");
+
+  // teacher radar and drill-down
+  assert.deepEqual([row().status, row().confidentBlindSpots, row().fragileSolves, row().relapseCount], ["mastered", 1, 1, 1]);
+  const radar = await ranked();
+  assert.equal(radar.confidentBlindSpots, 1);
+  assert.equal(radar.masteredStudents.find((s) => s.id === "rohan")!.confidentBlindSpots, 1);
+  const node = drill().journey.find((e) => e.id === wrong.attempt.id)!;
+  assert.deepEqual(node.badges, ["relapsed", "confident_blind_spot"]);
+  assert.match(node.sourceId!, /^src_/);
+
+  // mastered -> teacher reopen
+  const { observation } = await tutor.reopenStudentMisconception({ studentId: "rohan", misconceptionId: tag, note: "Same slip in class" }, store, scope);
+  assert.deepEqual([row().status, row().relapseCount], ["active", 2]);
+  const last = drill().journey.at(-1)!;
+  assert.deepEqual([last.id, last.badges, last.note, last.sourceId], [observation.id, ["reopened"], "Same slip in class", observation.geniffySourceId]);
+  // reopening a trap the student never had is shown, but is not a relapse
+  const fresh = await tutor.reopenStudentMisconception({ studentId: "rohan", misconceptionId: "trig_ratio_swap" }, store, scope);
+  assert.equal(fresh.student.active.find((x) => x.misconceptionId === "trig_ratio_swap")!.relapseCount, 0);
+
+  // ratings survive a rebuild from Geniffy alone (labels are the only copy)
+  const rebuilt = new CohortStore({ file: stateFile(), memory: fake });
+  await rebuilt.load();
+  const back = await rebuilt.reconstructStudentFromGeniffy("rohan");
+  assert.equal(back.attempts.find((a) => a.id === wrong.attempt.id)!.confidence, "sure");
+  assert.ok(!("confidence" in back.attempts.find((a) => a.questionId === "iden_3")!));
+  await Promise.all([store.stop(), rebuilt.stop()]);
+});
+
+// ---------------------------------------------------------------------------
+await test("9. clean teacher text: counts, rule labels, syllabus isolation, no batch id, no internal ids", async () => {
+  // plural
+  assert.deepEqual([0, 1, 2].map(humanize.studentCount), ["0 students", "1 student", "2 students"]);
+
+  // "Rule:" label
+  for (const [raw, clean] of [
+    ["Rule: Peak = √2 × RMS", "Peak = √2 × RMS"],
+    ["rule: Rule: x", "x"],
+    ["Core Rule (Taking Square Roots): If x² = k", "If x² = k"],
+    ["নিয়ম: আগে ল.সা.গু. নাও", "আগে ল.সা.গু. নাও"],
+    ["Ruler and compass", "Ruler and compass"],
+  ]) {
+    assert.equal(humanize.stripRuleLabel(raw!), clean);
+  }
+
+  // internal ids never reach the reader
+  assert.equal(
+    humanize.humanizeIds('Question quad_2: Find all real roots. You slipped on question iden_1 (quad_2), the "bracket_expansion_power" trap.'),
+    `Question: Find all real roots. You slipped on an Algebraic Identities question, the "${data.MISCONCEPTIONS.bracket_expansion_power!.titleEn}" trap.`
+  );
+  assert.doesNotMatch(humanize.humanizeIds("তুমি quad_2 প্রশ্নে `quadratic_missing_root` ভুল করেছিলে", "bn"), /[a-z]+_/);
+  assert.equal(humanize.humanizeIds("x_1 + x_2 = 5, and log_2 8 = 3"), "x_1 + x_2 = 5, and log_2 8 = 3", "maths is left alone");
+  for (const e of data.SYLLABI) assert.doesNotMatch(e.titleEn + e.titleBn, /WBJEEB\s+WBJEE/);
+
+  // the web app does the same for memory text it renders (a variable path keeps the web files out of this tsconfig)
+  const webFile = "../web/src/lib/humanize.ts";
+  const web = await import(webFile);
+  const boot = { misconceptions: data.MISCONCEPTIONS, questions: data.QUESTION_BANK.map(({ id, topic }) => ({ id, topic })) };
+  assert.equal(
+    web.humanizeMemory('Question iden_1: Expand. Earlier I made the "bracket_expansion_power" mistake on question iden_1.', boot, "en"),
+    `Question: Expand. Earlier I made the "${data.MISCONCEPTIONS.bracket_expansion_power!.titleEn}" mistake on an Algebraic Identities question.`
+  );
+  assert.equal(web.humanizeMemory("On question quad_2 you kept one root.", boot, "en"), "On a Quadratic Equations question you kept one root.");
+  assert.equal(web.trapTitle("some_new_trap", boot, "en"), "Some New Trap");
+  assert.doesNotMatch(web.humanizeMemory("Attempt on quad_2", boot, "bn"), /quad/);
+
+  // shared batch space: only this exam AND subject
+  const src = (id: string, title: string, externalId: string, labels: Record<string, string> = {}) => ({ id, status: "learned", title, externalId, labels, saidAt: null });
+  const phys = src("a", "WBJEEB WBJEE · Physics — Official Syllabus (Class XI + XII)", "batchfile:syllabus:wbjee:physics:1", { exam: "wbjee", subject: "physics" });
+  const all = [
+    phys,
+    src("b", "WBBSE Madhyamik & Foundation Math Syllabus", "batchfile:2"),
+    src("c", "NEET Physics", "batchfile:syllabus:neet:physics:3"),
+    src("d", "WBJEE Chemistry", "batchfile:notes:wbjee:chemistry:4"),
+    src("e", "old notes.pdf", "batchfile:5"),
+  ];
+  const wbjee = { examId: "wbjee", subjectId: "physics" } as const;
+  assert.deepEqual(all.filter((s) => tutor.sourceInScope(s, wbjee)).map((s) => s.id), ["a"]);
+  assert.deepEqual(all.filter((s) => tutor.sourceInScope(s, { examId: "madhyamik", subjectId: "mathematics" })).map((s) => s.id), ["b"]);
+  const scoped = tutor.scopeBatchContext(
+    {
+      sources: all,
+      contextText: [
+        "- Peak is √2 times RMS.  [WBJEEB WBJEE · Physics — Official Syllabus…, 2026-12-18]",
+        "- Add only numerators.  [WBBSE Madhyamik & Foundation Math Syllabus, 2026-12-18]",
+        "- A note without a source.",
+      ].join("\n"),
+    },
+    wbjee
+  );
+  assert.deepEqual(scoped.sources, [phys]);
+  assert.match(scoped.contextText, /^- Peak is/);
+  assert.doesNotMatch(scoped.contextText, /Madhyamik|without a source/);
+
+  // every locked subject, both languages: the text a teacher reads
+  const store = new CohortStore({ file: stateFile(), reconcileIntervalMs: 60_000 });
+  await store.load();
+  await tutor.resetDemoCohort(store);
+  for (const { examId, subjectId } of data.examSubjectPairs()) {
+    for (const lang of ["en", "bn"] as const) {
+      const ov = await tutor.getTeacherBatchOverview(lang, store, { examId, subjectId });
+      const ws = await tutor.getTeacherWorksheet(lang, store, { examId, subjectId });
+      const text = [...ov.tomorrowPlan, ws.markdown, ov.batchContext.contextText, ...ov.rankedMisconceptions.flatMap((r) => [r.syllabusLine, r.syllabusLineBn])].join("\n");
+      assert.doesNotMatch(text, /madhyamik_2026|\b1 students|WBJEEB\s+WBJEE|not configured/, `${examId} ${subjectId} ${lang}`);
+      assert.doesNotMatch(text, /(Rule|Syllabus|নিয়ম|সিলেবাস)["*:\s]*:\W*(Core )?(Rule|নিয়ম)\b/i, `${examId} ${subjectId} ${lang}`);
+      assert.equal(ws.batchLabel, `${data.EXAM_META[examId][lang === "bn" ? "shortBn" : "shortEn"]} · ${data.SUBJECT_META[subjectId][lang === "bn" ? "nameBn" : "nameEn"]}`);
+      if (lang === "bn") for (const s of ws.sections) assert.match(s.syllabusLine ?? "", /[\u0980-\u09FF]/);
+    }
+  }
+  await store.stop();
 });
 
 rmSync(tmpRoot, { recursive: true, force: true });

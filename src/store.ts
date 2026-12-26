@@ -9,7 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { MISCONCEPTIONS, findQuestion } from "./data.js";
+import { MISCONCEPTIONS, findQuestion, type Confidence } from "./data.js";
 import * as memoryModule from "./memory.js";
 import type { CorrectionResult, MemoryRecord, RememberOpts, SourceRecord } from "./memory.js";
 
@@ -30,6 +30,8 @@ export interface Attempt {
   answer: string;
   reasoning: string;
   correct: boolean;
+  /** only present when the student rated themselves */
+  confidence?: Confidence;
   targetMisconception: string | null;
   misconception: string | null;
   createdAt: string;
@@ -91,6 +93,7 @@ export interface AttemptInput {
   answer: string;
   reasoning: string;
   correct: boolean;
+  confidence?: Confidence;
   targetMisconception: string | null;
   misconception: string | null;
   saidAt?: string;
@@ -143,8 +146,7 @@ const emptyState = (): CohortState => ({
   students: {},
 });
 const clone = <T>(x: T): T => structuredClone(x);
-const isActive = (m: MemoryRecord) =>
-  m.status === "" || m.status === "current" || m.status === "clash";
+const isActive = memoryModule.isActiveMemory;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
 export async function atomicWriteFile(file: string, data: string): Promise<void> {
@@ -174,7 +176,7 @@ export async function atomicWriteFile(file: string, data: string): Promise<void>
   }
 }
 
-function touchMastery(student: StudentState, tag: string, at: string): MisconceptionMastery {
+export function touchMastery(student: StudentState, tag: string, at: string): MisconceptionMastery {
   return (student.misconceptions[tag] ??= {
     tag,
     status: "active",
@@ -186,7 +188,7 @@ function touchMastery(student: StudentState, tag: string, at: string): Misconcep
 }
 
 /** Back to active with streak 0 (teacher reopen). correctedMemoryIds are kept. */
-function reopenMastery(m: MisconceptionMastery, at: string): void {
+export function reopenMastery(m: MisconceptionMastery, at: string): void {
   m.status = "active";
   m.streak = 0;
   m.lastSeenAt = at;
@@ -194,7 +196,7 @@ function reopenMastery(m: MisconceptionMastery, at: string): void {
   delete m.fallbackNoteSourceId;
 }
 
-function applyMastery(student: StudentState, a: Attempt): string | null {
+export function applyMastery(student: StudentState, a: Attempt): string | null {
   const now = a.createdAt;
   const touch = (tag: string) => touchMastery(student, tag, now);
 
@@ -410,6 +412,7 @@ export class CohortStore {
       answer: input.answer,
       reasoning: input.reasoning,
       correct: input.correct,
+      ...(input.confidence ? { confidence: input.confidence } : {}),
       targetMisconception: input.targetMisconception,
       misconception: input.correct ? null : input.misconception ?? input.targetMisconception,
       createdAt,
@@ -534,6 +537,7 @@ export class CohortStore {
           correct: a.correct,
           targets: a.targetMisconception ?? "none",
           misconception: a.misconception ?? "none",
+          ...memoryModule.confidenceLabels(a.correct, a.confidence),
         },
       });
     } catch (err) {
@@ -869,6 +873,7 @@ export class CohortStore {
           answer: "",
           reasoning: "",
           correct: s.labels.correct === "true",
+          ...(s.labels.confidence === "sure" || s.labels.confidence === "unsure" ? { confidence: s.labels.confidence } : {}),
           targetMisconception: tagOf(s.labels.targets) ?? tagOf(s.labels.misconception),
           misconception: tagOf(s.labels.misconception),
           createdAt: s.saidAt ?? new Date(0).toISOString(),

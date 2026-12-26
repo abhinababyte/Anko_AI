@@ -18,15 +18,15 @@ const StudentWorkspace = lazy(() => import("@/features/student/student-workspace
 const TeacherWorkspace = lazy(() => import("@/features/teacher/teacher-workspace").then((m) => ({ default: m.TeacherWorkspace })));
 
 export function App() {
-  const { user, authLoading, bootError, reloadBootstrap, t } = useApp();
-  // toasts stay clear of the bottom-right "Ask অঙ্ক AI" launcher and its chat panel:
-  // bottom-left on wider screens, top (under the sticky header) on phones
+  const { user, authLoading, bootError, reloadBootstrap, memoryVaultOpen, t } = useApp();
+  // just under the sticky header, clear of the sheet ("Saved to your personal memory", Submit)
+  // and of the bottom-right "Ask অঙ্ক AI" launcher; bottom-left while the Memory Vault fills the right side
   const phone = useMediaQuery("(max-width: 639px)");
 
   return (
     <TooltipProvider>
       <a href="#main-content" className="skip-link">
-        Skip to main content
+        {t("skipLink")}
       </a>
 
       {authLoading ? (
@@ -76,8 +76,8 @@ export function App() {
       )}
 
       <Toaster
-        position={phone ? "top-center" : "bottom-left"}
-        offset={{ bottom: 18, left: 20 }}
+        position={phone ? "top-center" : memoryVaultOpen ? "bottom-left" : "top-right"}
+        offset={{ top: 62, right: 20, bottom: 18, left: 20 }}
         mobileOffset={{ top: 64, right: 12, left: 12 }}
         visibleToasts={2}
         duration={3200}
@@ -87,7 +87,7 @@ export function App() {
           classNames: {
             toast: "!rounded-xl !border !border-line-2 !bg-white !text-foreground !shadow-[var(--shadow-float)] !font-sans !max-w-[340px]",
             description: "!text-muted-foreground",
-            success: "[&_[data-icon]]:!text-primary",
+            success: "[&_[data-icon]]:!text-emerald",
             error: "[&_[data-icon]]:!text-destructive",
           },
         }}

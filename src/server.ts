@@ -30,14 +30,19 @@ import {
   correct_single_memory,
   get_geniffy_status,
   is_geniffy_configured,
+  query_student_memory,
+  redactSecrets,
   what_do_you_remember,
 } from "./memory.js";
 import { CohortStore, StoreConflictError, getStore } from "./store.js";
 import {
+  MAX_ANSWER_CHARS,
+  MAX_REASONING_CHARS,
   ScopeError,
   TeacherInputError,
   askTeacherTutor,
   askTutor,
+  buildAdaptiveMiniMock,
   getTeacherStudentDrilldown,
   getTeacherWorksheet,
   getLlmMode,
@@ -49,7 +54,9 @@ import {
   gradeAttempt,
   listStudents,
   openTutorSession,
+  parseConfidence,
   resetDemoCohort,
+  submitAdaptiveMiniMock,
   submitAttempt,
   uploadCustomBatchFile,
   uploadDefaultSyllabusToBatch,
@@ -57,8 +64,6 @@ import {
   type CurriculumScope,
 } from "./tutor.js";
 
-const MAX_REASONING_CHARS = 2000;
-const MAX_ANSWER_CHARS = 200;
 const MAX_QUESTION_CHARS = 500;
 
 /** Memory is on unless the client explicitly sends memoryEnabled: false. */
@@ -99,10 +104,22 @@ const FALLBACK_PDF = Buffer.from(
 export interface MemoryRouteOps {
   correctSingle: typeof correct_single_memory;
   inspect: typeof what_do_you_remember;
+  query: typeof query_student_memory;
 }
 
 export interface AppOptions {
   memoryOps?: Partial<MemoryRouteOps>;
+}
+
+/** One line about the local tracker, shown when Geniffy itself cannot be asked. */
+function localTrackerNote(store: CohortStore, studentId: string): string {
+  const student = store.getStudent(studentId);
+  const all = Object.values(student?.misconceptions ?? {});
+  const mastered = all.filter((m) => m.status === "mastered").length;
+  return (
+    `Local tracker on this server: ${student?.attempts.length ?? 0} attempts, ` +
+    `${all.length - mastered} active mistakes, ${mastered} mastered (2 correct in a row).`
+  );
 }
 
 function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
@@ -167,6 +184,19 @@ function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
 
   r.get("/inspect", requireStudent, async (req, res) => {
     res.json(await getStudentMemoryInspection(req.auth!.uid, store, { inspect: ops.inspect }));
+  });
+
+  // Ask the caller's own space a question (student_<cookie uid>, never a body id). Read-only.
+  r.post("/query", requireStudent, async (req, res) => {
+    const raw = (req.body as { question?: unknown } | undefined)?.question;
+    const question = typeof raw === "string" ? raw.trim() : "";
+    if (!question) {
+      res.status(400).json({ error: "question_required" });
+      return;
+    }
+    const studentId = req.auth!.uid;
+    // query_student_memory caps the question at 400 characters
+    res.json(await ops.query(studentId, question, localTrackerNote(store, studentId)));
   });
 
   // Correct / retire ONE memory in the caller's own space (student_<cookie uid>, never a body id).
@@ -238,7 +268,7 @@ function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFun
     res.status(400).json({ error: "invalid_json" });
   } else {
     console.error("[server]", err);
-    res.status(500).json({ error: err instanceof Error ? err.message : "internal_error" });
+    res.status(500).json({ error: err instanceof Error ? redactSecrets(err.message) : "internal_error" });
   }
 }
 
@@ -247,6 +277,7 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
   const memoryOps: MemoryRouteOps = {
     correctSingle: options.memoryOps?.correctSingle ?? correct_single_memory,
     inspect: options.memoryOps?.inspect ?? what_do_you_remember,
+    query: options.memoryOps?.query ?? query_student_memory,
   };
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -273,7 +304,8 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
       students: listStudents(store),
       topics: Array.from(new Set(QUESTION_BANK.map((q) => q.topic))),
       misconceptions: MISCONCEPTIONS,
-      questions: QUESTION_BANK,
+      // public route: id and topic only, never prompts with their answers, traps, hints or reasoning
+      questions: QUESTION_BANK.map(({ id, topic }) => ({ id, topic })),
       exams: EXAM_META,
       subjects: SUBJECT_META,
       examSubjects: EXAM_SUBJECTS,
@@ -316,13 +348,15 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
   });
 
   app.post("/api/tutor/attempt", requireStudent, async (req, res) => {
-    const { questionId, studentAnswer, reasoning, sessionDate, language } = (req.body ?? {}) as {
+    const { questionId, studentAnswer, reasoning, sessionDate, language, confidence } = (req.body ?? {}) as {
       questionId?: string;
       studentAnswer?: string;
       reasoning?: string;
       sessionDate?: string;
       language?: unknown;
+      confidence?: unknown;
     };
+    const rated = parseConfidence(confidence); // optional; 400 invalid_confidence for an unknown value
     const result = await submitAttempt(
       {
         studentId: req.auth!.uid, // strictly from verified signed cookie
@@ -330,6 +364,7 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
         questionId: questionId || "frac_1",
         studentAnswer: String(studentAnswer ?? "").slice(0, MAX_ANSWER_CHARS),
         reasoning: String(reasoning ?? "").slice(0, MAX_REASONING_CHARS),
+        confidence: rated,
         sessionDate: typeof sessionDate === "string" ? sessionDate : "",
         language: asLanguage(language),
         memoryEnabled: memoryFlag(req.body),
@@ -337,6 +372,45 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
       store
     );
     res.json(result);
+  });
+
+  // Adaptive Mini-Mock: up to 5 questions of the student's exam, sent without any answers.
+  app.post("/api/tutor/mock", requireStudent, async (req, res) => {
+    const { sessionDate, language, excludeQuestionIds } = (req.body ?? {}) as Record<string, unknown>;
+    const { examId, subjectId } = studentScopeFromBody(req);
+    res.json(
+      await buildAdaptiveMiniMock(
+        {
+          studentId: req.auth!.uid, // strictly from verified signed cookie
+          examId,
+          subjectId,
+          sessionDate: typeof sessionDate === "string" ? sessionDate : "",
+          language: asLanguage(language),
+          memoryEnabled: memoryFlag(req.body),
+          excludeQuestionIds: Array.isArray(excludeQuestionIds)
+            ? excludeQuestionIds.filter((x): x is string => typeof x === "string").slice(-QUESTION_BANK.length)
+            : [],
+        },
+        store
+      )
+    );
+  });
+
+  app.post("/api/tutor/mock/submit", requireStudent, async (req, res) => {
+    const { items, sessionDate, language } = (req.body ?? {}) as Record<string, unknown>;
+    res.json(
+      await submitAdaptiveMiniMock(
+        {
+          studentId: req.auth!.uid, // strictly from verified signed cookie
+          examId: studentExam(req),
+          items, // validated in tutor.ts before anything is saved (400 / 403)
+          sessionDate: typeof sessionDate === "string" ? sessionDate : "",
+          language: asLanguage(language),
+          memoryEnabled: memoryFlag(req.body),
+        },
+        store
+      )
+    );
   });
 
   // Read-only open Q&A: recalls memory, never writes the question or the reply anywhere.
@@ -451,7 +525,7 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
         res.status(400).json({ error: "Please attach a syllabus or notes file." });
         return;
       }
-      res.json(await uploadCustomBatchFile(req.file.buffer, req.file.originalname));
+      res.json(await uploadCustomBatchFile(req.file.buffer, req.file.originalname, teacherScope(req)));
     }
   );
 

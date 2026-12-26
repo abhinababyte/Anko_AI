@@ -1,4 +1,4 @@
-import type { ExamId, Me, SubjectId } from "./types";
+import type { ExamId, Lang, Me, SubjectId, TutorSession } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -79,6 +79,34 @@ export interface LoginScope {
  */
 export function loginUser(userId: string, scope: LoginScope = {}): Promise<Me> {
   return postJson<Me>("/api/auth/login", { userId: userId.trim().toLowerCase(), ...scope });
+}
+
+/** What the student is practising: everything /api/tutor/open needs besides the memory flag. */
+export interface TutorOpenScope {
+  subjectId: SubjectId | null;
+  /** "auto" or a chapter id */
+  chapterId: string;
+  topic: string;
+  sessionDate: string;
+  language: Lang;
+}
+
+/** Open a tutor briefing for a scope, with or without memory. Read-only: it never saves an attempt. */
+export function openTutorSession(scope: TutorOpenScope, memoryEnabled: boolean, signal?: AbortSignal): Promise<TutorSession> {
+  const chapterId = scope.chapterId || "auto";
+  return postJson<TutorSession>(
+    "/api/tutor/open",
+    {
+      ...(scope.subjectId ? { subjectId: scope.subjectId } : {}),
+      chapterId,
+      // the legacy topic hint only applies while the chapter is on Auto (Arjun's "Fractions" demo)
+      topic: chapterId === "auto" ? scope.topic : "auto",
+      sessionDate: scope.sessionDate,
+      language: scope.language,
+      memoryEnabled,
+    },
+    { signal }
+  );
 }
 
 /** Same-origin URL of an official per-subject syllabus PDF (cookie-protected on the server). */

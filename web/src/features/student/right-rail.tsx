@@ -1,8 +1,9 @@
 import NumberFlow from "@number-flow/react";
-import { Check, Database, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, Compass, Database, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
-import { Empty, ItemCard, Tag } from "@/components/bits";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Empty, ItemCard, StudentQuote, Tag } from "@/components/bits";
+import { MasteryPips, RetiredTitle } from "@/components/mastery-pips";
 import { TiltCard } from "@/components/tilt-card";
 import {
   AlertDialog,
@@ -16,20 +17,25 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/skeleton";
 import { api } from "@/lib/api";
+import { fill, trapTitle } from "@/lib/humanize";
+import type { I18nKey } from "@/lib/i18n";
 import type { MemoryStatus, StoreAttempt, StudentState, UiStudent } from "@/lib/types";
+import { topicName } from "@/lib/curriculum";
+import { localDigits } from "@/lib/helpers";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 
 const ACTIVE = new Set<MemoryStatus>(["pending_write", "reading", "correction_pending"]);
 const PIPELINE: MemoryStatus[] = ["pending_write", "reading", "learned", "correction_pending", "corrected"];
-const LABEL: Record<string, string> = {
-  pending_write: "Saving",
-  reading: "Indexing",
-  learned: "Saved",
-  correction_pending: "Retiring",
-  corrected: "Mastered",
-  failed: "Retry Needed",
+const LABEL: Record<MemoryStatus, I18nKey> = {
+  pending_write: "railStageSaving",
+  reading: "railStageIndexing",
+  learned: "railStageSaved",
+  correction_pending: "railStageRetiring",
+  corrected: "railStageMastered",
+  failed: "railStageRetry",
 };
 
 /**
@@ -39,54 +45,69 @@ export function ActiveMemoryDrawer({
   studentId,
   studentName,
   student,
+  loading,
   refreshKey,
   onOpenVault,
+  onOpenTour,
+  onStart,
   onForget,
   forgetting,
 }: {
   studentId: string;
   studentName: string;
   student: UiStudent | null;
+  /** nothing is known yet: show placeholders, never "0 active" */
+  loading: boolean;
   refreshKey: number;
   onOpenVault: () => void;
+  onOpenTour: () => void;
+  onStart: () => void;
   onForget: () => Promise<void>;
   forgetting: boolean;
 }) {
   const { t, lang, bootstrap } = useApp();
   const [subTab, setSubTab] = useState<"mistakes" | "pipeline" | "attempts">("mistakes");
   const misconceptions = student?.misconceptions ?? [];
-  const activeCount = misconceptions.filter((m) => m.status === "active").length;
+  const active = misconceptions.filter((m) => m.status === "active");
+  const mastered = misconceptions.filter((m) => m.status === "mastered");
   const attempts = student?.recentAttempts ?? [];
 
   return (
-    <aside aria-label="Active Mistake Memory drawer" className="lg:sticky lg:top-20">
+    <aside aria-label={t("railLabel")} className="lg:sticky lg:top-20">
       <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-        <span className="marginalia">02 / MEMORY</span>
-        <span className="tnum font-mono text-[0.68rem] font-semibold text-muted-foreground">2/2 mastery rule</span>
+        <span className="marginalia">{t("railEyebrow")}</span>
+        <span className="tnum font-mono text-[0.68rem] font-semibold text-muted-foreground">{t("railRule")}</span>
       </div>
 
       <div className="flex flex-col overflow-hidden rounded-[14px] border border-border bg-white shadow-[var(--shadow-card)]">
         {/* Drawer Header */}
         <div className="border-b border-border bg-background/70 px-4 pt-3.5 pb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="font-editorial text-[1.08rem] font-semibold tracking-[-0.015em] text-foreground">
-                {t("misconceptionTracker")}
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">Private to {studentName}</p>
-            </div>
-            <Tag tone={activeCount > 0 ? "active" : "mastered"} className="font-mono">
-              {activeCount} active
-            </Tag>
+          <h3 className="font-editorial text-[1.08rem] font-semibold tracking-[-0.015em] text-foreground">{t("misconceptionTracker")}</h3>
+          <div className="mt-1 flex min-h-6 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            {student ? (
+              <>
+                <p className="text-xs text-muted-foreground">{fill(t("railPrivate"), { name: studentName })}</p>
+                <span className="inline-flex gap-1" data-testid="rail-counts">
+                  <Tag tone={active.length > 0 ? "active" : "neutral"}>
+                    <TickingCount text={t("railActive")} value={active.length} />
+                  </Tag>
+                  <Tag tone={mastered.length > 0 ? "mastered" : "neutral"}>
+                    <TickingCount text={t("railMastered")} value={mastered.length} />
+                  </Tag>
+                </span>
+              </>
+            ) : (
+              loading && <Skeleton className="h-4 w-40" />
+            )}
           </div>
 
-          {/* Sub-View Switcher inside Recessed #F3EFE6 Track */}
+          {/* Sub-View Switcher inside a recessed track */}
           <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-[8px] border border-border bg-paper-2 p-0.5" role="tablist">
             {(
               [
-                { id: "mistakes", label: `Traps (${misconceptions.length})` },
-                { id: "pipeline", label: "Activity" },
-                { id: "attempts", label: `History (${attempts.length})` },
+                { id: "mistakes", label: student ? `${t("railTabTraps")} (${misconceptions.length})` : t("railTabTraps") },
+                { id: "pipeline", label: t("railTabActivity") },
+                { id: "attempts", label: student ? `${t("railTabHistory")} (${attempts.length})` : t("railTabHistory") },
               ] as const
             ).map((item) => {
               const active = subTab === item.id;
@@ -106,7 +127,7 @@ export function ActiveMemoryDrawer({
                     <motion.span
                       layoutId="drawer-tab-pill"
                       transition={{ type: "spring", stiffness: 450, damping: 33 }}
-                      className="absolute inset-0 rounded-[6px] bg-white shadow-[0_1px_2px_rgb(20_23_26/0.08)]"
+                      className="absolute inset-0 rounded-[6px] bg-white shadow-[0_1px_2px_rgb(18_26_43/0.08)]"
                     />
                   )}
                   <span className="relative z-10">{item.label}</span>
@@ -118,7 +139,13 @@ export function ActiveMemoryDrawer({
 
         {/* Drawer Body */}
         <div className="max-h-[410px] overflow-auto overscroll-contain p-3.5">
-          {subTab === "mistakes" && (
+          {!student && loading && subTab !== "pipeline" && (
+            <div className="flex flex-col gap-2.5" role="status" aria-label={t("railLoading")} data-testid="rail-skeleton">
+              <Skeleton className="h-24 w-full rounded-[12px]" />
+              <Skeleton className="h-24 w-full rounded-[12px]" />
+            </div>
+          )}
+          {student && subTab === "mistakes" && (
             <motion.div
               key="mistakes"
               initial={{ opacity: 0, y: 4 }}
@@ -127,52 +154,54 @@ export function ActiveMemoryDrawer({
               className="flex flex-col gap-2.5"
             >
               {misconceptions.length === 0 ? (
-                <AdaptationGuide lang={lang} />
+                <FreshStart fresh={attempts.length === 0} onStart={onStart} onOpenTour={onOpenTour} />
               ) : (
-                misconceptions.map((m) => {
+                [...active, ...mastered].map((m, i, all) => {
                   const def = bootstrap?.misconceptions[m.misconceptionId];
                   const mastered = m.status === "mastered";
                   const target = def?.masteryTarget || 2;
                   const streak = mastered ? target : m.streak;
+                  // the two groups add up to the number on the tab
+                  const startsGroup = i === 0 || all[i - 1]!.status !== m.status;
                   return (
-                    <TiltCard key={m.misconceptionId} maxTilt={2.5} scale={1.008} className="rounded-[12px]">
-                      <ItemCard accent={mastered ? "emerald" : "amber"} dashed={mastered}>
-                        <div className="flex items-start justify-between gap-2">
-                          <strong className="min-w-0 text-sm text-foreground">
-                            {def ? (lang === "bn" ? def.titleBn : def.titleEn) : m.misconceptionId}
-                          </strong>
-                          <Tag tone={mastered ? "mastered" : "active"}>
-                            <span className="mr-1 inline-flex gap-0.5" aria-hidden="true">
-                              {Array.from({ length: target }, (_, i) => (
-                                <span
-                                  key={i}
-                                  className={cn(
-                                    "size-1.5 rounded-full",
-                                    i < streak ? (mastered ? "bg-primary" : "bg-amber") : "border border-current/40 bg-transparent"
-                                  )}
-                                />
-                              ))}
-                            </span>
-                            {mastered ? (
-                              <>
-                                <Check className="size-3" aria-hidden="true" />
-                                Mastered
-                              </>
-                            ) : (
-                              <>
-                                <NumberFlow value={m.streak} />/{target}
-                              </>
-                            )}
-                          </Tag>
-                        </div>
-                        <span className="tnum font-mono text-[0.7rem] text-muted-foreground">
-                          {mastered
-                            ? `Mastered ${m.masteredDate || m.lastUpdatedDate}`
-                            : `First seen ${m.firstSeenDate} · ${m.wrongCount}× missed`}
-                        </span>
-                        {m.lastReasoning && <span className="text-xs text-ink-2 italic">“{m.lastReasoning}”</span>}
-                      </ItemCard>
-                    </TiltCard>
+                    <Fragment key={m.misconceptionId}>
+                      {startsGroup && (
+                        <h4 className={cn("text-[0.7rem] font-bold", i > 0 && "mt-1", mastered ? "text-emerald" : "text-terra")}>
+                          {t(mastered ? "railGroupMastered" : "railGroupActive")} ({all.filter((x) => x.status === m.status).length})
+                        </h4>
+                      )}
+                      <TiltCard maxTilt={2.5} scale={1.008} className="rounded-[12px]">
+                        <ItemCard accent={mastered ? "emerald" : "amber"} dashed={mastered}>
+                          <div className="flex items-start justify-between gap-2">
+                            <strong className="min-w-0 text-sm text-foreground">
+                              <RetiredTitle retired={mastered}>{trapTitle(m.misconceptionId, bootstrap, lang)}</RetiredTitle>
+                            </strong>
+                            <Tag tone={mastered ? "mastered" : "active"}>
+                              <MasteryPips value={streak} total={target} className="gap-0.5" />
+                              {mastered ? (
+                                t("railGroupMastered")
+                              ) : (
+                                <span>
+                                  <NumberFlow value={m.streak} />/{target}
+                                </span>
+                              )}
+                            </Tag>
+                          </div>
+                          <span className="tnum font-mono text-[0.7rem] text-muted-foreground">
+                            {mastered
+                              ? fill(t("railMasteredOn"), { date: m.masteredDate || m.lastUpdatedDate })
+                              : fill(t("railSeen"), { date: m.firstSeenDate, n: m.wrongCount })}
+                          </span>
+                          {m.lastReasoning && <StudentQuote text={m.lastReasoning} mistake={!mastered} className="text-xs text-ink-2" />}
+                          {(m.confidentBlindSpots > 0 || m.fragileSolves > 0) && (
+                            <div className="flex flex-wrap gap-1" data-testid="confidence-chips">
+                              {m.confidentBlindSpots > 0 && <Tag tone="err">{t("blindSpotChip")}</Tag>}
+                              {m.fragileSolves > 0 && <Tag tone="cobalt">{t("fragileChip")}</Tag>}
+                            </div>
+                          )}
+                        </ItemCard>
+                      </TiltCard>
+                    </Fragment>
                   );
                 })
               )}
@@ -190,7 +219,7 @@ export function ActiveMemoryDrawer({
             </motion.div>
           )}
 
-          {subTab === "attempts" && (
+          {student && subTab === "attempts" && (
             <motion.div
               key="attempts"
               initial={{ opacity: 0, y: 4 }}
@@ -203,17 +232,17 @@ export function ActiveMemoryDrawer({
                 <ItemCard key={a.id} accent={a.correct ? "emerald" : "amber"}>
                   <div className="flex items-start justify-between gap-2">
                     <strong className="tnum font-mono min-w-0 text-xs text-foreground">
-                      {a.date} · {a.topic}
+                      {a.date} · {topicName(bootstrap, a.topic, lang)}
                     </strong>
                     <Tag tone={a.correct ? "mastered" : "active"}>
                       {a.correct ? <Check className="size-3" aria-hidden="true" /> : <X className="size-3" aria-hidden="true" />}
-                      {a.correct ? "Solved" : "Mistake"}
+                      {t(a.correct ? "railSolved" : "railMistake")}
                     </Tag>
                   </div>
                   <span className="text-xs text-foreground">
                     {a.questionText} → <strong className="font-mono">“{a.studentAnswer}”</strong>
                   </span>
-                  <span className="text-xs text-muted-foreground italic">“{a.reasoning}”</span>
+                  <StudentQuote text={a.reasoning} mistake={!a.correct} className="text-xs text-muted-foreground" />
                 </ItemCard>
               ))}
             </motion.div>
@@ -224,7 +253,7 @@ export function ActiveMemoryDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-background/70 px-4 py-2.5">
           <Button type="button" variant="outline" size="sm" className="h-8 bg-white px-2.5 text-xs" onClick={onOpenVault}>
             <Database className="size-3.5 text-primary" aria-hidden="true" />
-            Inspect &amp; Edit
+            {t("railInspect")}
           </Button>
 
           <AlertDialog>
@@ -232,7 +261,7 @@ export function ActiveMemoryDrawer({
               <button
                 type="button"
                 disabled={forgetting}
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-[#FEE2E2] hover:text-destructive active:scale-[0.98] disabled:opacity-50"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-danger-tint hover:text-destructive active:scale-[0.98] disabled:opacity-50"
               >
                 <Trash2 className="size-3.5" aria-hidden="true" />
                 {t("forgetMeBtn")}
@@ -240,16 +269,15 @@ export function ActiveMemoryDrawer({
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Erase {studentName}'s memory?</AlertDialogTitle>
+                <AlertDialogTitle>{fill(t("railEraseTitle"), { name: studentName })}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This permanently erases {studentName}'s personal memory space and attempt history (attempts, streaks, and
-                  mastered records). The shared class syllabus is never touched.
+                  {fill(t("railEraseBody"), { name: studentName })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Keep memory</AlertDialogCancel>
+                <AlertDialogCancel>{t("railEraseKeep")}</AlertDialogCancel>
                 <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" onClick={() => void onForget()}>
-                  Erase my memory
+                  {t("railEraseConfirm")}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -260,53 +288,81 @@ export function ActiveMemoryDrawer({
   );
 }
 
-/** Visual 3-Step Adaptation Guide displayed when active misconceptions = 0 so the margin rail has zero dead space. */
-function AdaptationGuide({ lang }: { lang: "en" | "bn" }) {
-  const bn = lang === "bn";
-  const steps = bn
-    ? [
-        { n: "01", title: "ভুল ধরন চিহ্নিত হয়", desc: "কোনো ধাপে ভুল হলে কারণসহ নোট সেভ হয়।", tone: "amber" },
-        { n: "02", title: "পরে নতুন অঙ্কে ফেরে", desc: "কয়েক দিন পর সেই দুর্বল ধাপ লক্ষ্য করে নতুন প্রশ্ন আসে।", tone: "amber" },
-        { n: "03", title: "২/২ সমাধানে রিটায়ার", desc: "টানা দুইবার ঠিক করলে অধ্যায়টি মাস্টার্ড হয়।", tone: "teal" },
-      ]
-    : [
-        { n: "01", title: "Catch the Reasoning Slip", desc: "Solve a problem or try Step 1 in the navbar to log how you solved it.", tone: "amber" },
-        { n: "02", title: "Surface Fresh Practice", desc: "Days later, অঙ্ক AI builds a fresh question around that exact step.", tone: "amber" },
-        { n: "03", title: "Retire After 2/2 Right", desc: "Two consecutive right answers clear the trap permanently.", tone: "teal" },
-      ];
-
+/** A count inside a translated phrase ("{n} active") that rolls to its new value. */
+function TickingCount({ text, value }: { text: string; value: number }) {
+  const [before, after] = text.split("{n}");
   return (
-    <div className="space-y-2 rounded-[11px] border border-border bg-paper-2/55 p-3">
-      <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-        <span className="text-xs font-bold text-foreground">{bn ? "টিউটর যেভাবে শেখে" : "How অঙ্ক AI Adapts to You"}</span>
-        <span className="rounded-[5px] bg-white px-1.5 py-0.5 font-mono text-[0.65rem] font-semibold text-primary">
-          {bn ? "প্রস্তুত" : "Fresh Start"}
-        </span>
-      </div>
-      <ol className="space-y-2">
-        {steps.map((s) => (
-          <li key={s.n} className="flex items-start gap-2.5 rounded-[9px] border border-border bg-white p-2.5">
-            <span
-              className={cn(
-                "tnum mt-0.5 grid size-5 shrink-0 place-items-center rounded-[5px] font-mono text-[0.68rem] font-bold",
-                s.tone === "teal" ? "bg-cobalt-tint text-primary" : "bg-amber-tint text-terra"
-              )}
+    <span>
+      {before}
+      <NumberFlow value={value} />
+      {after}
+    </span>
+  );
+}
+
+const LOOP = [
+  { title: "freshSolve", desc: "freshSolveDesc" },
+  { title: "freshSave", desc: "freshSaveDesc" },
+  { title: "freshRecall", desc: "freshRecallDesc" },
+  { title: "freshRetire", desc: "freshRetireDesc" },
+] as const satisfies ReadonlyArray<{ title: I18nKey; desc: I18nKey }>;
+
+/** No traps yet: the loop this rail will follow, and where to begin. `fresh` = no attempts at all. */
+function FreshStart({ fresh, onStart, onOpenTour }: { fresh: boolean; onStart: () => void; onOpenTour: () => void }) {
+  const { t, lang } = useApp();
+  return (
+    <section data-testid="fresh-start" aria-labelledby="fresh-start-title">
+      <h4 id="fresh-start-title" className="font-editorial text-lg leading-tight font-semibold text-foreground">
+        {t(fresh ? "freshTitle" : "freshClearTitle")}
+      </h4>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t(fresh ? "freshIntro" : "freshClearIntro")}</p>
+      <ol className="mt-3">
+        {LOOP.map((s, i) => {
+          const here = fresh && i === 0;
+          return (
+            <li
+              key={s.title}
+              aria-current={here ? "step" : undefined}
+              className="relative pb-2.5 pl-8 before:absolute before:top-6 before:bottom-0 before:left-[11px] before:w-px before:bg-line-2 last:pb-0 last:before:hidden"
             >
-              {s.n}
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-foreground">{s.title}</div>
-              <p className="mt-0.5 text-[0.75rem] leading-snug text-muted-foreground">{s.desc}</p>
-            </div>
-          </li>
-        ))}
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "tnum absolute top-0 left-0 grid size-[23px] place-items-center rounded-full border font-mono text-[0.68rem] font-bold",
+                  here ? "border-primary bg-primary text-white" : i === 3 ? "border-emerald-line bg-emerald-tint text-emerald" : "border-line-2 bg-white text-ink-2"
+                )}
+              >
+                {localDigits(i + 1, lang)}
+              </span>
+              <div className="flex min-h-[23px] flex-wrap items-center gap-x-2 text-[0.82rem] font-bold text-foreground">
+                {t(s.title)}
+                {here && <span className="text-[0.7rem] font-semibold text-primary">{t("freshHere")}</span>}
+              </div>
+              <p className="text-xs leading-snug text-muted-foreground">{t(s.desc)}</p>
+            </li>
+          );
+        })}
       </ol>
-    </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border pt-3">
+        <Button type="button" size="sm" className="h-8 px-3 text-xs" onClick={onStart}>
+          {t("freshGo")}
+          <ArrowRight className="size-3.5" aria-hidden="true" />
+        </Button>
+        <button
+          type="button"
+          onClick={onOpenTour}
+          className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-xs font-semibold text-primary underline decoration-teal-line underline-offset-4 hover:decoration-primary focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Compass className="size-3.5" aria-hidden="true" />
+          {t("freshTour")}
+        </button>
+      </div>
+    </section>
   );
 }
 
 function PipelineLedgerBody({ studentId, refreshKey }: { studentId: string; refreshKey: number }) {
-  const { t, geniffy, bootstrap } = useApp();
+  const { t, lang, geniffy, bootstrap } = useApp();
   const configured = Boolean(geniffy?.configured);
   const [attempts, setAttempts] = useState<StoreAttempt[]>([]);
   const [live, setLive] = useState(false);
@@ -351,15 +407,18 @@ function PipelineLedgerBody({ studentId, refreshKey }: { studentId: string; refr
   }, [studentId, refreshKey, configured]);
 
   const recent = attempts.slice(-6).reverse();
-  const pollLabel = pollError ? "offline" : !configured ? "local cache" : live ? "syncing" : "up to date";
-  const topicFor = (qId: string) => bootstrap?.questions.find((q) => q.id === qId)?.topic ?? "Practice Question";
+  const pollLabel = t(pollError ? "railPollOffline" : !configured ? "railPollLocal" : live ? "railPollSyncing" : "railPollDone");
+  const topicFor = (qId: string) => {
+    const topic = bootstrap?.questions.find((q) => q.id === qId)?.topic;
+    return topic ? topicName(bootstrap, topic, lang) : t("railPracticeQuestion");
+  };
 
   return (
     <div>
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{t("ledgerHint")}</span>
         <span className={cn("shrink-0 rounded-[5px] px-2 py-0.5 text-[0.68rem] font-semibold", live ? "bg-amber-tint text-terra" : "bg-paper-2 text-muted-foreground")}>
-          {live && <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-amber align-middle" aria-hidden="true" />}
+          {live && <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-amber-fill align-middle" aria-hidden="true" />}
           {pollLabel}
         </span>
       </div>
@@ -389,15 +448,15 @@ function PipelineLedgerBody({ studentId, refreshKey }: { studentId: string; refr
                   </strong>
                   <Tag tone={a.correct ? "mastered" : "active"}>
                     {a.correct ? <Check className="size-3" aria-hidden="true" /> : <X className="size-3" aria-hidden="true" />}
-                    {a.correct ? "Solved" : "Mistake"}
+                    {t(a.correct ? "railSolved" : "railMistake")}
                   </Tag>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   {a.memoryStatus === "failed" ? (
-                    <Pill state="failed" label={LABEL.failed} />
+                    <Pill state="failed" label={t(LABEL.failed)} />
                   ) : (
                     stages.map((stage, i) => (
-                      <Pill key={stage} label={LABEL[stage]} state={i < reached ? "done" : i === reached ? "current" : "todo"} />
+                      <Pill key={stage} label={t(LABEL[stage])} state={i < reached ? "done" : i === reached ? "current" : "todo"} />
                     ))
                   )}
                 </div>
@@ -423,7 +482,7 @@ function Pill({ label, state }: { label: string; state: "done" | "current" | "to
         state === "done" && "bg-emerald-tint text-emerald",
         state === "current" && "bg-amber-tint text-terra",
         state === "todo" && "border border-dashed border-line-2 text-faint",
-        state === "failed" && "bg-[#FEE2E2] text-destructive"
+        state === "failed" && "bg-danger-tint text-destructive"
       )}
     >
       {label}

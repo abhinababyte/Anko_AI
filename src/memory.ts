@@ -29,6 +29,7 @@ const WRITE_TIMEOUT_MS = 12_000;
 const FORGET_TIMEOUT_MS = 20_000;
 const MAX_CORRECTION_CHARS = 2000;
 const MAX_MESSAGE_CHARS = 8000;
+const MAX_MEMORY_QUESTION_CHARS = 400;
 const BRIEFING_BUDGET_CHARS = 2400;
 const PAGE_SIZE = 100;
 const MAX_PAGES = 20;
@@ -61,6 +62,9 @@ const statusState = {
   lastError: null as LastError | null,
   calls: 0,
   failures: 0,
+  /** the SDK call that finished last (success or failure) and how long it really took */
+  lastOp: null as string | null,
+  lastLatencyMs: null as number | null,
 };
 
 export function is_geniffy_configured(): boolean {
@@ -79,6 +83,8 @@ export function get_geniffy_status() {
     batchSpaceId: BATCH_SPACE_ID,
     calls: statusState.calls,
     failures: statusState.failures,
+    lastOp: statusState.lastOp,
+    lastLatencyMs: statusState.lastLatencyMs,
     lastOkAt: statusState.lastOkAt,
     lastError: e
       ? {
@@ -137,6 +143,7 @@ function logError(op: string, err: unknown): void {
 async function guard<T>(op: string, ms: number, fn: () => Promise<T>): Promise<T> {
   statusState.calls++;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const startedAt = performance.now();
   const call = fn();
   call.catch(() => {}); // prevent unhandled rejection if timeout wins
   const timeout = new Promise<never>((_, reject) => {
@@ -151,6 +158,8 @@ async function guard<T>(op: string, ms: number, fn: () => Promise<T>): Promise<T
     throw err;
   } finally {
     clearTimeout(timer);
+    statusState.lastOp = op;
+    statusState.lastLatencyMs = Math.round(performance.now() - startedAt);
   }
 }
 
@@ -295,9 +304,13 @@ function normalizeMemory(raw: unknown): MemoryRecord {
   };
 }
 
-/** Geniffy documents active memory status as "current" or "clash"; corrected ones retire. */
-export const isActiveMemory = (m: MemoryRecord) =>
-  m.status === "" || m.status === "current" || m.status === "clash";
+/**
+ * Statuses that still count as something Geniffy believes. "corroborated" is not in the SDK docs
+ * and only export() returns it (list() leaves it out); we count it as active. "conflicted" is
+ * export()'s name for what list() calls "clash". Everything else (struck, superseded, …) is retired.
+ */
+const ACTIVE_STATUSES = new Set(["", "current", "clash", "conflicted", "corroborated"]);
+export const isActiveMemory = (m: MemoryRecord) => ACTIVE_STATUSES.has(m.status);
 
 /**
  * Neutralize anything that could open/close a <memory> block (case/whitespace insensitive)
@@ -347,6 +360,16 @@ export function deterministicLabels(
     out[key] = String(v).slice(0, 128);
   }
   return out;
+}
+
+/** Labels for a self-rated attempt; none at all when the student didn't rate it. */
+export function confidenceLabels(correct: boolean, confidence?: "sure" | "unsure"): Record<string, string | boolean> {
+  if (!confidence) return {};
+  return {
+    confidence,
+    ...(!correct && confidence === "sure" ? { confident_slip: true } : {}),
+    ...(correct && confidence === "unsure" ? { fragile_solve: true } : {}),
+  };
 }
 
 function toIsoString(d: Date | string | undefined): string {
@@ -589,6 +612,16 @@ export function splitMemories(listed: MemoryRecord[], exported: unknown[] = []) 
   };
 }
 
+/** The two live reads behind every "what do you remember?" answer: mem.context() + mem.briefing(). */
+async function readContextAndBriefing(user_id: string, question: string) {
+  const mem = space_for(user_id);
+  const [contextText, briefing] = await Promise.all([
+    guard("context", READ_TIMEOUT_MS, () => mem.context(question, { limit: 15, withSources: true })),
+    recall(user_id, question),
+  ]);
+  return { contextText, briefing };
+}
+
 export async function what_do_you_remember(
   user_id: string,
   question = "What mistakes, misconceptions, student reasoning, and mastered topics do you remember?"
@@ -607,10 +640,8 @@ export async function what_do_you_remember(
       exportError: null as string | null,
     };
   }
-  const mem = space_for(user_id);
-  const [contextText, briefing, memories, sources, exported] = await Promise.all([
-    guard("context", READ_TIMEOUT_MS, () => mem.context(question, { limit: 15, withSources: true })),
-    recall(user_id, question),
+  const [{ contextText, briefing }, memories, sources, exported] = await Promise.all([
+    readContextAndBriefing(user_id, question),
     list_all_memories(user_id),
     list_all_sources(user_id),
     // export() also holds corrected/retired memories; an empty or missing space is fine
@@ -633,6 +664,38 @@ export async function what_do_you_remember(
     retiredMemories: split.retiredMemories,
     sources,
     exportError: exported.error,
+  };
+}
+
+/**
+ * Ask one student's own space a free-form question. Read-only. `latencyMs` is the measured time
+ * of the whole lookup. Without an API key nothing is sent: the text says so and adds `localNote`
+ * (the caller's summary of the local tracker).
+ */
+export async function query_student_memory(user_id: string, question: string, localNote = "") {
+  const space = studentSpaceId(user_id);
+  const q = String(question ?? "")
+    .trim()
+    .slice(0, MAX_MEMORY_QUESTION_CHARS)
+    .replace(/[\uD800-\uDBFF]$/, ""); // never cut a surrogate pair in half
+  if (!q) throw new RangeError("question must not be empty");
+  const configured = is_geniffy_configured();
+  const startedAt = performance.now();
+  const { contextText, briefing } = configured
+    ? await readContextAndBriefing(user_id, q)
+    : {
+        contextText: [`Geniffy is not configured on this server, so ${space} was not queried.`, localNote].filter(Boolean).join("\n"),
+        briefing: "",
+      };
+  return {
+    configured,
+    space,
+    question: q,
+    contextText,
+    briefing,
+    latencyMs: Math.round(performance.now() - startedAt),
+    queriedAt: new Date().toISOString(),
+    geniffyStatus: get_geniffy_status(),
   };
 }
 

@@ -110,15 +110,15 @@ export function InteractiveMemoryStrip({ lang }: { lang: Lang }) {
                 }}
                 aria-pressed={active}
                 className={cn(
-                  "relative cursor-pointer px-4 py-3 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-primary",
-                  active ? (isFix ? "bg-[#E6F3F2]/55" : "bg-[#FEF8EC]/65") : "bg-white hover:bg-paper"
+                  "relative cursor-pointer px-4 py-3 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring",
+                  active ? (isFix ? "bg-emerald-tint/55" : "bg-amber-tint/65") : "bg-white hover:bg-paper"
                 )}
               >
                 {active && (
                   <motion.div
                     layoutId="strip-active-rule"
                     transition={SPRING}
-                    className={cn("absolute inset-x-0 top-0 h-[2px]", isFix ? "bg-primary" : "bg-amber")}
+                    className={cn("absolute inset-x-0 top-0 h-[2px]", isFix ? "bg-emerald" : "bg-amber-fill")}
                   />
                 )}
 
@@ -126,7 +126,7 @@ export function InteractiveMemoryStrip({ lang }: { lang: Lang }) {
                   <span
                     className={cn(
                       "tnum font-mono text-[0.68rem] font-bold tracking-[0.06em]",
-                      active ? (isFix ? "text-primary" : "text-terra") : "text-muted-foreground"
+                      active ? (isFix ? "text-emerald" : "text-terra") : "text-muted-foreground"
                     )}
                   >
                     {stage.step} {bn ? stage.labelBn : stage.labelEn}
@@ -135,7 +135,7 @@ export function InteractiveMemoryStrip({ lang }: { lang: Lang }) {
                     <ArrowRight
                       className={cn(
                         "hidden size-3.5 shrink-0 transition-transform md:inline-block",
-                        active ? "translate-x-0.5 text-amber" : "text-line-2"
+                        active ? "translate-x-0.5 text-amber" : "text-faint"
                       )}
                       aria-hidden="true"
                     />
@@ -147,7 +147,7 @@ export function InteractiveMemoryStrip({ lang }: { lang: Lang }) {
                   {stage.id === "trap" && (
                     <>
                       <span className="text-ink-2">(a - b)² →</span>
-                      <span className="inline-flex items-center gap-1 rounded-[5px] border border-[#FECACA] bg-[#FEF2F2] px-1.5 py-0.5 text-destructive line-through">
+                      <span className="inline-flex items-center gap-1 rounded-[5px] border border-danger-line bg-danger-tint px-1.5 py-0.5 text-destructive line-through">
                         <X className="size-3 shrink-0" aria-hidden="true" />
                         a² - b²
                       </span>
@@ -164,11 +164,11 @@ export function InteractiveMemoryStrip({ lang }: { lang: Lang }) {
                   )}
                   {stage.id === "fix" && (
                     <>
-                      <span className="inline-flex items-center gap-1 rounded-[5px] border border-emerald-line bg-white px-2 py-0.5 text-primary">
+                      <span className="inline-flex items-center gap-1 rounded-[5px] border border-emerald-line bg-white px-2 py-0.5 text-emerald">
                         <Check className="size-3 shrink-0" aria-hidden="true" />
                         a² - 2ab + b²
                       </span>
-                      <span className="font-sans text-[0.72rem] font-semibold text-primary">2/2</span>
+                      <span className="font-sans text-[0.72rem] font-semibold text-emerald">2/2</span>
                     </>
                   )}
                 </div>

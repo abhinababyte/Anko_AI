@@ -20,6 +20,7 @@ import {
   questionsFor,
   syllabusFor,
   type ChapterDef,
+  type Confidence,
   type ExamId,
   type Language,
   type MisconceptionDef,
@@ -38,7 +39,10 @@ import {
   sanitizeForMemoryTag,
   studentSpaceId,
   what_do_you_remember,
+  type SourceRecord,
 } from "./memory.js";
+import { humanizeIds, stripRuleLabel, studentCount } from "./humanize.js";
+import { buildJourney, confidenceFlagOf, emptyConfidenceStats, type ConfidenceFlag, type ConfidenceStats } from "./journey.js";
 import { CohortStore, getStore, type AttemptInput, type StudentState } from "./store.js";
 
 const studentLanguages: Record<string, Language> = {
@@ -520,7 +524,7 @@ export function cleanLlmText(input: string, truncated = false): string {
  * failure, non-OK status or empty reply returns null so the deterministic
  * bilingual engine answers instead. Never throws.
  */
-export async function generateOptionalLlmReply(systemPrompt: string, userPrompt: string): Promise<string | null> {
+export async function generateOptionalLlmReply(systemPrompt: string, userPrompt: string, language: Language = "en"): Promise<string | null> {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (geminiKey) {
     try {
@@ -553,7 +557,7 @@ export async function generateOptionalLlmReply(systemPrompt: string, userPrompt:
           .filter((p) => !p.thought)
           .map((p) => p.text ?? "")
           .join("");
-        const text = cleanLlmText(raw, cand?.finishReason === "MAX_TOKENS");
+        const text = humanizeIds(cleanLlmText(raw, cand?.finishReason === "MAX_TOKENS"), language);
         if (text) return text;
         llmWarn("Gemini", "empty reply");
       } else {
@@ -585,7 +589,7 @@ export async function generateOptionalLlmReply(systemPrompt: string, userPrompt:
       if (res.ok) {
         const json = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> };
         const choice = json.choices?.[0];
-        const text = cleanLlmText(choice?.message?.content ?? "", choice?.finish_reason === "length");
+        const text = humanizeIds(cleanLlmText(choice?.message?.content ?? "", choice?.finish_reason === "length"), language);
         if (text) return text;
         llmWarn("OpenAI", "empty reply");
       } else {
@@ -726,6 +730,20 @@ function pickGenericQuestion(scope: CurriculumScope, topic: string | undefined, 
 // UI summaries & evidence card
 // ---------------------------------------------------------------------------
 
+/** The journey as the UI shows it: scoped, with IST dates and trap titles. Oldest first. */
+function journeyForUi(student: StudentState, scope: CurriculumScope = {}) {
+  return buildJourney(student)
+    .events.filter((e) => {
+      if (e.questionId) return attemptInScope(e.questionId, scope);
+      const def = e.misconceptionId ? MISCONCEPTIONS[e.misconceptionId] : undefined;
+      return !def || inScope(def, scope);
+    })
+    .map((e) => {
+      const def = e.misconceptionId ? MISCONCEPTIONS[e.misconceptionId] : undefined;
+      return { ...e, date: istDate(e.at), titleEn: def?.titleEn ?? e.misconceptionId, titleBn: def?.titleBn ?? e.misconceptionId };
+    });
+}
+
 function formatStudentSummaryForUi(student: StudentState, language: Language, scope: CurriculumScope = {}) {
   const profile = STUDENT_PROFILES[student.id] ?? {
     id: student.id,
@@ -735,6 +753,7 @@ function formatStudentSummaryForUi(student: StudentState, language: Language, sc
     language,
   };
   const examId = scope.examId ?? profile.examId;
+  const { stats } = buildJourney(student);
 
   const misconceptions = Object.values(student.misconceptions).map((m) => {
     const relatedWrong = student.attempts.filter((a) => a.misconception === m.tag && !a.correct);
@@ -755,6 +774,7 @@ function formatStudentSummaryForUi(student: StudentState, language: Language, sc
       firstSeenDate: istDate(relatedWrong[0]?.createdAt ?? m.lastSeenAt),
       lastUpdatedDate: istDate(m.lastSeenAt),
       masteredDate: m.masteredAt ? istDate(m.masteredAt) : undefined,
+      ...(stats[m.tag] ?? emptyConfidenceStats()),
     };
   });
 
@@ -773,6 +793,7 @@ function formatStudentSummaryForUi(student: StudentState, language: Language, sc
       studentAnswer: a.answer,
       reasoning: a.reasoning,
       correct: a.correct,
+      confidence: a.confidence,
       diagnosedMisconceptionId: a.misconception,
       geniffySourceId: a.geniffySourceId,
       memoryStatus: a.memoryStatus,
@@ -978,7 +999,8 @@ export async function openTutorSession(
     const systemPrompt = buildStatelessSystemPrompt(lang, scope);
     const llmText = await generateOptionalLlmReply(
       systemPrompt,
-      `A student is starting a practice session. Introduce this question in one or two sentences: "${lang === "bn" ? question.promptBn : question.promptEn}".`
+      `A student is starting a practice session. Introduce this question in one or two sentences: "${lang === "bn" ? question.promptBn : question.promptEn}".`,
+      lang
     );
     return {
       memoryEnabled: false,
@@ -1014,12 +1036,12 @@ export async function openTutorSession(
     `Plan session on ${sessionDate}. Exam: ${EXAM_META[scope.examId].nameEn}. Subject: ${SUBJECT_META[scope.subjectId].nameEn}. ` +
       `Chapter: ${questionChapter?.titleEn ?? "any"}. Topic: ${cueTopic}. Focus on unmastered misconceptions and skip mastered ones.`
   );
-  const studentBriefing = recalled.student || "Nothing is known about this user yet.";
-  const batchBriefing = recalled.batch || "No shared batch syllabus notes match this topic yet.";
+  const studentBriefing = humanizeIds(recalled.student, lang) || "Nothing is known about this user yet.";
+  const batchBriefing = humanizeIds(recalled.batch, lang) || "No shared batch syllabus notes match this topic yet.";
   const systemPrompt = buildSystemPromptWithMemory(studentBriefing, batchBriefing, lang, scope);
 
   const evidenceCard = targetedMisconceptionId
-    ? buildEvidenceCard(student, targetedMisconceptionId, sessionDate, recalled.student)
+    ? buildEvidenceCard(student, targetedMisconceptionId, sessionDate, recalled.student && studentBriefing)
     : null;
 
   const promptText = lang === "bn" ? question.promptBn : question.promptEn;
@@ -1027,7 +1049,7 @@ export async function openTutorSession(
     targetDef && evidenceCard
       ? `Student ${profile.name} returned on ${sessionDate}. Active misconception: "${targetDef.titleEn}" (first seen ${evidenceCard.firstSeenDate}, ${evidenceCard.daysAgoText.en}; streak ${evidenceCard.streak}/${evidenceCard.required}). Introduce this follow-up question: "${promptText}".\n${studentTurn(evidenceCard.lastReasoning)}`
       : `Student ${profile.name} is starting a practice session on ${sessionDate}. Introduce this question naturally: "${promptText}".`;
-  const llmText = await generateOptionalLlmReply(systemPrompt, llmUserPrompt);
+  const llmText = await generateOptionalLlmReply(systemPrompt, llmUserPrompt, lang);
 
   let tutorGreeting: string;
   if (llmText) {
@@ -1076,6 +1098,27 @@ function capitalize(s: string): string {
 // Submit attempt
 // ---------------------------------------------------------------------------
 
+/** What the student is told about their self-rating. Grading and the 2/2 streak never depend on it. */
+function confidenceNote(flag: ConfidenceFlag | null, language: Language): string | null {
+  if (flag === "confident_blind_spot") {
+    return language === "bn"
+      ? "তুমি নিশ্চিত ছিলে, তবু ফাঁদে পড়েছো। এমন ভুল সবচেয়ে ঝুঁকিপূর্ণ, কারণ পরীক্ষায় তুমি এটি আর মিলিয়ে দেখতে না। তাই এই ধাপটি ভালো করে ঝালাই করো।"
+      : "You felt certain, yet this trap caught you. That makes it high-risk: in an exam you wouldn't have double-checked it, so review this step carefully.";
+  }
+  if (flag === "fragile_solve") {
+    return language === "bn"
+      ? "উত্তর ঠিক, যদিও তুমি “নিশ্চিত নই” বেছেছিলে। আর একবার নিশ্চিত হয়ে ঠিক করলেই এটি পাকা হয়ে যাবে।"
+      : "Correct, though you marked Not Sure — one confident follow-up locks this in.";
+  }
+  return null;
+}
+
+function masteryActionOf(correct: boolean, mastered: string | null, status: "active" | "mastered" | undefined) {
+  if (!correct) return "flagged" as const;
+  if (mastered) return "retired_mastered" as const;
+  return status === "active" ? ("progress" as const) : ("general_correct" as const);
+}
+
 export async function submitAttempt(
   params: {
     studentId: string;
@@ -1086,6 +1129,8 @@ export async function submitAttempt(
     reasoning: string;
     sessionDate: string;
     language?: Language;
+    /** How sure the student said they were; optional, and never used for grading. */
+    confidence?: Confidence;
     /** default true. false = stateless: graded, but nothing recalled, injected or saved. */
     memoryEnabled?: boolean;
   },
@@ -1114,13 +1159,18 @@ export async function submitAttempt(
   const graded = gradeAttempt(q.id, cleanAnswer, params.reasoning);
   if (!graded) throw new Error(`Failed to grade question "${q.id}".`);
   const miscDef = MISCONCEPTIONS[q.misconceptionId]!;
+  if (params.confidence) graded.confidence = params.confidence;
+  const confidenceFlag = confidenceFlagOf(graded);
+  const calibration = { confidenceFlag, confidenceNote: confidenceNote(confidenceFlag, lang) };
+  const ratingLine = params.confidence ? `\nBefore submitting, the student marked: ${params.confidence === "sure" ? "I'm sure" : "Not sure"}.` : "";
 
   // ---- Memory OFF: grade only. Nothing is recalled, injected or persisted. ----
   if (!memoryEnabled) {
     const systemPrompt = buildStatelessSystemPrompt(lang, questionScope);
     const llm = await generateOptionalLlmReply(
       systemPrompt,
-      `Student answered "${cleanAnswer}" to "${q.promptEn}", which is ${graded.correct ? "CORRECT" : `INCORRECT (correct answer: "${q.canonicalAnswer}")`}. Give brief feedback.\n${studentTurn(graded.reasoning)}`
+      `Student answered "${cleanAnswer}" to "${q.promptEn}", which is ${graded.correct ? "CORRECT" : `INCORRECT (correct answer: "${q.canonicalAnswer}")`}. Give brief feedback.${ratingLine}\n${studentTurn(graded.reasoning)}`,
+      lang
     );
     const feedback =
       llm ??
@@ -1146,6 +1196,7 @@ export async function submitAttempt(
         studentAnswer: cleanAnswer,
         reasoning: graded.reasoning,
         correct: graded.correct,
+        confidence: graded.confidence,
         diagnosedMisconceptionId: graded.misconception,
         masteryAction: "not_tracked" as const,
         geniffySourceId: undefined,
@@ -1153,6 +1204,7 @@ export async function submitAttempt(
       },
       diagnosis: graded.diagnosis,
       feedback,
+      ...calibration,
       masteryAction: "not_tracked" as const,
       misconceptionState: null,
       misconceptionDef: miscDef,
@@ -1174,8 +1226,8 @@ export async function submitAttempt(
     params.studentId,
     `${scopeLabel(questionScope)} | ${q.topic}: ${q.promptEn} | student answer: ${cleanAnswer}`
   );
-  const studentBriefing = recalled.student || "Nothing is known about this user yet.";
-  const batchBriefing = recalled.batch || "No shared batch syllabus notes match this topic yet.";
+  const studentBriefing = humanizeIds(recalled.student, lang) || "Nothing is known about this user yet.";
+  const batchBriefing = humanizeIds(recalled.batch, lang) || "No shared batch syllabus notes match this topic yet.";
   const systemPrompt = buildSystemPromptWithMemory(studentBriefing, batchBriefing, lang, questionScope);
 
   // 2. Persist locally & dispatch non-blocking Geniffy save/correction
@@ -1183,19 +1235,13 @@ export async function submitAttempt(
   const updatedStudent = store.getStudent(params.studentId)!;
   const mState = updatedStudent.misconceptions[q.misconceptionId];
 
-  const masteryAction = !attempt.correct
-    ? ("flagged" as const)
-    : mastered
-      ? ("retired_mastered" as const)
-      : mState?.status === "active"
-        ? ("progress" as const)
-        : ("general_correct" as const);
+  const masteryAction = masteryActionOf(attempt.correct, mastered, mState?.status);
 
   const llmUserPrompt = attempt.correct
-    ? `Student answered "${cleanAnswer}" to "${q.promptEn}", which is CORRECT. Mastery status: ${masteryAction}.\n${studentTurn(attempt.reasoning)}`
-    : `Student answered "${cleanAnswer}" to "${q.promptEn}", which is INCORRECT (canonical answer: "${q.canonicalAnswer}"). Deterministic trap: ${miscDef.titleEn}. Address their reasoning.\n${studentTurn(attempt.reasoning)}`;
+    ? `Student answered "${cleanAnswer}" to "${q.promptEn}", which is CORRECT. Mastery status: ${masteryAction}.${ratingLine}\n${studentTurn(attempt.reasoning)}`
+    : `Student answered "${cleanAnswer}" to "${q.promptEn}", which is INCORRECT (canonical answer: "${q.canonicalAnswer}"). Deterministic trap: ${miscDef.titleEn}. Address their reasoning.${ratingLine}\n${studentTurn(attempt.reasoning)}`;
 
-  const llmFeedback = await generateOptionalLlmReply(systemPrompt, llmUserPrompt);
+  const llmFeedback = await generateOptionalLlmReply(systemPrompt, llmUserPrompt, lang);
   let feedback: string;
 
   if (llmFeedback) {
@@ -1204,7 +1250,7 @@ export async function submitAttempt(
     feedback =
       lang === "bn"
         ? `আমি বুঝতে পারছি তুমি কেন "${cleanAnswer}" লিখেছো — "${attempt.reasoning}"। এখানে মূল ভুলটি হলো: ${miscDef.titleBn}। ${miscDef.remedyBn} (সঠিক উত্তর: ${q.canonicalAnswer})। এটি ব্যাকগ্রাউন্ডে Geniffy মেমরিতে সেভ হচ্ছে।`
-        : `I see why you wrote "${cleanAnswer}" — your reasoning was: "${attempt.reasoning}". That is the "${miscDef.titleEn}" misconception. ${miscDef.remedyEn} (Correct answer: ${q.canonicalAnswer}). Saving to your Geniffy space in the background (${attempt.memoryStatus}).`;
+        : `I see why you wrote "${cleanAnswer}" — your reasoning was: "${attempt.reasoning}". That is the "${miscDef.titleEn}" misconception. ${miscDef.remedyEn} (Correct answer: ${q.canonicalAnswer}). Saving to your Geniffy space in the background.`;
   } else if (masteryAction === "retired_mastered") {
     feedback =
       lang === "bn"
@@ -1237,6 +1283,7 @@ export async function submitAttempt(
       studentAnswer: attempt.answer,
       reasoning: attempt.reasoning,
       correct: attempt.correct,
+      confidence: attempt.confidence,
       diagnosedMisconceptionId: attempt.misconception,
       masteryAction,
       geniffySourceId: attempt.geniffySourceId,
@@ -1244,6 +1291,7 @@ export async function submitAttempt(
     },
     diagnosis: graded.diagnosis,
     feedback,
+    ...calibration,
     masteryAction,
     misconceptionState: mState ?? null,
     misconceptionDef: miscDef,
@@ -1253,6 +1301,356 @@ export async function submitAttempt(
       systemPrompt,
       geniffyConfigured: is_geniffy_configured(),
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive Mini-Mock: 5 questions, deterministic grading, 3-day revision plan. Never calls an LLM.
+// ---------------------------------------------------------------------------
+
+export const MAX_REASONING_CHARS = 2000;
+export const MAX_ANSWER_CHARS = 200;
+const MOCK_SIZE = 5;
+
+export type MockSelectionReason = "blind_spot_priority" | "active_trap" | "retention_check" | "syllabus_practice" | "generic_practice";
+
+const MOCK_REASON_ORDER: MockSelectionReason[] = ["blind_spot_priority", "active_trap", "retention_check", "syllabus_practice", "generic_practice"];
+
+/** The only question fields a mock may send before submission: no answers, traps, hints or reasoning chips. */
+function mockQuestion(q: QuestionItem, selectionReason: MockSelectionReason) {
+  return {
+    questionId: q.id,
+    promptEn: q.promptEn,
+    promptBn: q.promptBn,
+    questionFormat: q.questionFormat,
+    ...(q.options ? { options: q.options.map(({ label, value, textEn, textBn }) => ({ label, value, textEn, textBn })) } : {}),
+    topic: q.topic,
+    topicBn: MISCONCEPTIONS[q.misconceptionId]?.topicBn ?? q.topic,
+    examSourceBadge: q.examSourceBadge,
+    subjectId: q.subjectId,
+    chapterId: q.chapterId,
+    selectionReason,
+  };
+}
+
+/** Optional self-rating from a request: undefined when missing or empty, 400 for anything unknown. */
+export function parseConfidence(v: unknown): Confidence | undefined {
+  if (v === "sure" || v === "unsure") return v;
+  if (v === undefined || v === null || v === "") return undefined;
+  throw new ScopeError(400, "invalid_confidence", 'confidence must be "sure" or "unsure".');
+}
+
+export async function buildAdaptiveMiniMock(
+  params: {
+    studentId: string;
+    /** Must be the student's own exam (the route passes the signed cookie's exam). */
+    examId?: string;
+    /** Filled first; the other subjects of the same exam fill what is left. */
+    subjectId?: string;
+    language?: Language;
+    sessionDate?: string;
+    /** default true. false = the same set for everyone: nothing about the student is used. */
+    memoryEnabled?: boolean;
+    /** Questions of earlier sets, oldest first: they come back only when nothing else is left. */
+    excludeQuestionIds?: string[];
+  },
+  store: CohortStore = getStore()
+) {
+  const memoryEnabled = params.memoryEnabled !== false;
+  const { examId } = resolveStudentScope(params.studentId, { examId: params.examId, subjectId: params.subjectId });
+  const subjectId = params.subjectId as SubjectId | undefined;
+  if (params.language) studentLanguages[params.studentId] = params.language;
+  const shown = params.excludeQuestionIds ?? [];
+
+  const picked = new Map<string, { question: QuestionItem; reason: MockSelectionReason }>();
+  const pickedTraps = new Set<string>();
+  const full = () => picked.size >= MOCK_SIZE;
+  const add = (question: QuestionItem | undefined, reason: MockSelectionReason) => {
+    if (!question || full() || picked.has(question.id)) return;
+    picked.set(question.id, { question, reason });
+    pickedTraps.add(question.misconceptionId);
+  };
+  /** New traps first, then further variants of traps already in the set. */
+  const addAll = (questions: QuestionItem[], reason: MockSelectionReason) => {
+    for (const q of questions) if (!pickedTraps.has(q.misconceptionId)) add(q, reason);
+    for (const q of questions) add(q, reason);
+  };
+
+  const subjects = EXAM_SUBJECTS[examId];
+  const passes = subjectId ? [[subjectId], subjects.filter((s) => s !== subjectId)] : [subjects];
+  const bankOf = (pass: readonly SubjectId[]) => pass.flatMap((s) => scopedBank({ examId, subjectId: s }));
+
+  if (!memoryEnabled) {
+    const day = Math.floor(Date.parse(`${cleanSessionDate(params.sessionDate)}T00:00:00Z`) / 86_400_000) || 0;
+    for (const pass of passes) {
+      const bank = bankOf(pass);
+      const start = bank.length ? Math.abs(day) % bank.length : 0;
+      const rotated = [...bank.slice(start), ...bank.slice(0, start)];
+      addAll(rotated.sort((a, b) => shown.lastIndexOf(a.id) - shown.lastIndexOf(b.id)), "generic_practice");
+    }
+  } else {
+    const student = await store.ensureStudent(params.studentId);
+    const { stats } = buildJourney(student);
+    const seen = student.attempts.map((a) => a.questionId);
+    const count = (id: string) => seen.filter((x) => x === id).length;
+    /** Not in an earlier set, then least practised, then practised longest ago. */
+    const freshest = (questions: QuestionItem[]) =>
+      [...questions].sort(
+        (a, b) =>
+          shown.lastIndexOf(a.id) - shown.lastIndexOf(b.id) || count(a.id) - count(b.id) || seen.lastIndexOf(a.id) - seen.lastIndexOf(b.id)
+      );
+    const known = Object.values(student.misconceptions);
+    const isMastered = (tag: string) => student.misconceptions[tag]?.status === "mastered";
+    const atRisk = (tag: string) => (stats[tag]?.confidentBlindSpots ?? 0) > 0 || (stats[tag]?.relapseCount ?? 0) > 0;
+    let retentionChecks = 0;
+
+    for (const pass of passes) {
+      const here = known.filter((m) => MISCONCEPTIONS[m.tag]?.examId === examId && pass.includes(MISCONCEPTIONS[m.tag]!.subjectId));
+      const active = here
+        .filter((m) => m.status === "active")
+        .sort((a, b) => a.streak - b.streak || b.lastSeenAt.localeCompare(a.lastSeenAt));
+      for (const m of active.filter((x) => atRisk(x.tag))) add(freshest(questionsFor(m.tag))[0], "blind_spot_priority");
+      for (const m of active.filter((x) => !atRisk(x.tag))) add(freshest(questionsFor(m.tag))[0], "active_trap");
+
+      // one retired trap at most, the one checked longest ago
+      const retired = here.filter((m) => m.status === "mastered").sort((a, b) => a.lastSeenAt.localeCompare(b.lastSeenAt))[0];
+      if (retired && retentionChecks === 0 && !full()) {
+        add(freshest(questionsFor(retired.tag))[0], "retention_check");
+        retentionChecks++;
+      }
+      addAll(freshest(bankOf(pass).filter((q) => !isMastered(q.misconceptionId))), "syllabus_practice");
+    }
+    // only a student who mastered nearly the whole exam gets here
+    addAll(freshest(bankOf(subjects)), "syllabus_practice");
+  }
+
+  const questions = [...picked.values()]
+    .sort((a, b) => MOCK_REASON_ORDER.indexOf(a.reason) - MOCK_REASON_ORDER.indexOf(b.reason))
+    .map(({ question, reason }) => mockQuestion(question, reason));
+  return { memoryEnabled, examId, subjectId: subjectId ?? null, total: questions.length, questions };
+}
+
+/** Checks the whole submission before anything is graded or saved, so a bad item never leaves half a mock behind. */
+function parseMockItems(items: unknown, examId: ExamId) {
+  if (!Array.isArray(items) || items.length < 1 || items.length > MOCK_SIZE) {
+    throw new ScopeError(400, "invalid_items", `items must be an array of 1 to ${MOCK_SIZE} answers.`);
+  }
+  const ids = new Set<string>();
+  return items.map((raw: unknown) => {
+    const item = (raw ?? {}) as { questionId?: unknown; studentAnswer?: unknown; reasoning?: unknown; confidence?: unknown };
+    const question = typeof item.questionId === "string" ? findQuestion(item.questionId) : undefined;
+    if (!question) throw new ScopeError(400, "unknown_question", "Every item needs a valid questionId.");
+    if (ids.has(question.id)) throw new ScopeError(400, "duplicate_question", `Question "${question.id}" was sent twice.`);
+    ids.add(question.id);
+    if (question.examId !== examId) {
+      throw new ScopeError(403, "forbidden_exam_scope", `Question "${question.id}" belongs to ${EXAM_META[question.examId].shortEn}, not ${EXAM_META[examId].shortEn}.`);
+    }
+    const answer = typeof item.studentAnswer === "string" ? item.studentAnswer.trim().slice(0, MAX_ANSWER_CHARS) : "";
+    if (!answer) throw new ScopeError(400, "answer_required", `Question "${question.id}" has no answer.`);
+    return {
+      question,
+      answer,
+      reasoning: typeof item.reasoning === "string" ? item.reasoning.slice(0, MAX_REASONING_CHARS) : "",
+      confidence: parseConfidence(item.confidence),
+    };
+  });
+}
+
+type MasteryAction = "flagged" | "progress" | "retired_mastered" | "general_correct" | "not_tracked";
+
+function mockNote(def: MisconceptionDef, correct: boolean, action: MasteryAction, streak: number, flag: ConfidenceFlag | null) {
+  let en: string;
+  let bn: string;
+  if (!correct) {
+    en = `Trap: ${def.titleEn}. ${def.remedyEn}`;
+    bn = `ফাঁদ: ${def.titleBn}। ${def.remedyBn}`;
+  } else if (action === "retired_mastered") {
+    en = `Right, and that is ${def.masteryTarget} in a row: "${def.titleEn}" is retired.`;
+    bn = `ঠিক হয়েছে, আর এটি টানা ${toBnDigits(def.masteryTarget)}টি সঠিক উত্তর: "${def.titleBn}" ভুলটি রিটায়ার হলো।`;
+  } else if (action === "progress") {
+    en = `Right. Your streak on "${def.titleEn}" is now ${streak}/${def.masteryTarget}.`;
+    bn = `ঠিক হয়েছে। "${def.titleBn}" ভুলটিতে তোমার স্ট্রিক এখন ${toBnDigits(streak)}/${toBnDigits(def.masteryTarget)}।`;
+  } else {
+    en = "Right answer.";
+    bn = "উত্তর ঠিক হয়েছে।";
+  }
+  const more = { en: confidenceNote(flag, "en"), bn: confidenceNote(flag, "bn") };
+  return { noteEn: more.en ? `${en} ${more.en}` : en, noteBn: more.bn ? `${bn} ${more.bn}` : bn };
+}
+
+interface MockResultForPlan {
+  correct: boolean;
+  misconceptionId: string;
+  topic: string;
+  topicBn: string;
+  confidenceFlag: ConfidenceFlag | null;
+}
+
+/**
+ * Three days built only from this mock's answers and, with memory on, the student's active traps
+ * after it. Day 1 repairs, day 2 re-checks what is still shaky, day 3 confirms with a fresh mix.
+ */
+function buildRevisionPlan(results: MockResultForPlan[], active: Array<{ tag: string; streak: number; required: number }>, examId: ExamId) {
+  type Task = { misconceptionId: string | null; en: string; bn: string };
+  const tagsOf = (rows: MockResultForPlan[]) => [...new Set(rows.map((r) => r.misconceptionId))];
+  const wrong = results.filter((r) => !r.correct);
+  const blind = tagsOf(wrong.filter((r) => r.confidenceFlag === "confident_blind_spot"));
+  const repair = [...new Set([...blind, ...tagsOf(wrong)])];
+  const fragile = tagsOf(results.filter((r) => r.confidenceFlag === "fragile_solve")).filter((tag) => !repair.includes(tag));
+  const waiting = active.filter((m) => !repair.includes(m.tag) && !fragile.includes(m.tag));
+
+  const day1: Task[] = repair.map((tag) => {
+    const d = MISCONCEPTIONS[tag]!;
+    const sure = blind.includes(tag);
+    return {
+      misconceptionId: tag,
+      en: `${sure ? "Blind spot first: " : ""}${d.titleEn}. ${d.remedyEn} Then redo the question you missed without looking.`,
+      bn: `${sure ? "আগে অন্ধবিন্দু: " : ""}${d.titleBn}। ${d.remedyBn} তারপর ভুল হওয়া প্রশ্নটি না দেখে আবার করো।`,
+    };
+  });
+  if (day1.length === 0) {
+    day1.push({ misconceptionId: null, en: "Nothing to repair: every answer in this mock was right.", bn: "শোধরানোর কিছু নেই: এই মকের সব উত্তর ঠিক হয়েছে।" });
+  }
+
+  const day2: Task[] = [
+    ...fragile.map((tag) => {
+      const d = MISCONCEPTIONS[tag]!;
+      return {
+        misconceptionId: tag,
+        en: `${d.topic}: you were right but not sure. Solve one more and explain each step aloud.`,
+        bn: `${d.topicBn}: উত্তর ঠিক ছিল, কিন্তু তুমি নিশ্চিত ছিলে না। আরও একটি করো আর প্রতিটি ধাপ মুখে বলে বোঝাও।`,
+      };
+    }),
+    ...waiting.map((m) => {
+      const d = MISCONCEPTIONS[m.tag]!;
+      const left = m.required - m.streak;
+      return {
+        misconceptionId: m.tag,
+        en: `Still active: ${d.titleEn} (streak ${m.streak}/${m.required}). ${left} right in a row retires it.`,
+        bn: `এখনও সক্রিয়: ${d.titleBn} (স্ট্রিক ${toBnDigits(m.streak)}/${toBnDigits(m.required)})। টানা ${toBnDigits(left)}টি ঠিক করলে এটি রিটায়ার হবে।`,
+      };
+    }),
+  ];
+  if (day2.length === 0) {
+    day2.push(
+      ...repair.map((tag) => {
+        const d = MISCONCEPTIONS[tag]!;
+        return {
+          misconceptionId: tag,
+          en: `Re-check Day 1: solve a new question on ${d.topic} from memory.`,
+          bn: `প্রথম দিনের কাজ যাচাই: ${d.topicBn} থেকে একটি নতুন প্রশ্ন মন থেকে করো।`,
+        };
+      })
+    );
+  }
+  if (day2.length === 0) {
+    day2.push({ misconceptionId: null, en: "No shaky answers and no active traps. Read one new chapter instead.", bn: "নড়বড়ে উত্তর বা সক্রিয় ভুল নেই। বরং একটি নতুন অধ্যায় পড়ো।" });
+  }
+
+  const score = results.length - wrong.length;
+  const topics = [...new Map([...wrong, ...results].map((r) => [r.topic, r.topicBn])).entries()].slice(0, 3);
+  const goal = wrong.length
+    ? { en: `Beat today's ${score}/${results.length}.`, bn: `আজকের ${toBnDigits(score)}/${toBnDigits(results.length)}-এর চেয়ে ভালো করো।` }
+    : { en: `Match today's ${score}/${results.length}.`, bn: `আজকের ${toBnDigits(score)}/${toBnDigits(results.length)} ধরে রাখো।` };
+  const day3: Task[] = [
+    {
+      misconceptionId: null,
+      en: `Take a fresh ${EXAM_META[examId].shortEn} Mini-Mock covering ${topics.map(([en]) => en).join(", ")}. ${goal.en}`,
+      bn: `একটি নতুন ${EXAM_META[examId].shortBn} মিনি-মক দাও, যাতে থাকবে ${topics.map(([, bn]) => bn).join(", ")}। ${goal.bn}`,
+    },
+    {
+      misconceptionId: null,
+      en: "Mark Sure or Not sure on every answer, so guesses can't hide.",
+      bn: "প্রতিটি উত্তরে নিশ্চিত বা নিশ্চিত নই বেছে নাও, যাতে আন্দাজ ধরা পড়ে।",
+    },
+  ];
+
+  return [
+    { day: 1, titleEn: "Fix blind spots and wrong answers", titleBn: "অন্ধবিন্দু ও ভুল উত্তর ঠিক করো", tasks: day1 },
+    { day: 2, titleEn: "Re-check shaky answers and active traps", titleBn: "নড়বড়ে উত্তর ও সক্রিয় ভুল যাচাই করো", tasks: day2.slice(0, MOCK_SIZE) },
+    { day: 3, titleEn: "Fresh exam-mix sprint", titleBn: "নতুন মিশ্র প্রশ্নের স্প্রিন্ট", tasks: day3 },
+  ];
+}
+
+export async function submitAdaptiveMiniMock(
+  params: {
+    studentId: string;
+    examId?: string;
+    /** Raw request items; validated here (1 to 5 distinct questions of the exam). */
+    items: unknown;
+    sessionDate?: string;
+    language?: Language;
+    /** default true. false = graded in memory only: nothing is read from or written to the store. */
+    memoryEnabled?: boolean;
+  },
+  store: CohortStore = getStore()
+) {
+  const memoryEnabled = params.memoryEnabled !== false;
+  const { examId } = resolveStudentScope(params.studentId, { examId: params.examId });
+  const items = parseMockItems(params.items, examId);
+  const sessionDate = cleanSessionDate(params.sessionDate);
+  if (params.language) studentLanguages[params.studentId] = params.language;
+  if (memoryEnabled) await store.ensureStudent(params.studentId);
+
+  const results = [];
+  // one at a time: each answer moves the streak the next one builds on
+  for (const { question: q, answer, reasoning, confidence } of items) {
+    const def = MISCONCEPTIONS[q.misconceptionId]!;
+    const graded = gradeAttempt(q.id, answer, reasoning)!;
+    if (confidence) graded.confidence = confidence;
+    let masteryAction: MasteryAction = "not_tracked";
+    let streak = 0;
+    if (memoryEnabled) {
+      graded.saidAt = sessionDate;
+      const { attempt, mastered } = await store.recordAttempt(params.studentId, graded); // Geniffy save runs in the background
+      const m = store.getStudent(params.studentId)?.misconceptions[q.misconceptionId];
+      masteryAction = masteryActionOf(attempt.correct, mastered, m?.status);
+      streak = m?.streak ?? 0;
+    }
+    const confidenceFlag = confidenceFlagOf(graded);
+    results.push({
+      questionId: q.id,
+      subjectId: q.subjectId,
+      topic: q.topic,
+      topicBn: def.topicBn,
+      promptEn: q.promptEn,
+      promptBn: q.promptBn,
+      studentAnswer: answer,
+      canonicalAnswer: q.canonicalAnswer,
+      correct: graded.correct,
+      misconceptionId: q.misconceptionId,
+      diagnosedMisconceptionId: graded.misconception,
+      confidence: confidence ?? null,
+      confidenceFlag,
+      masteryAction,
+      ...mockNote(def, graded.correct, masteryAction, streak, confidenceFlag),
+    });
+  }
+
+  const byTopic = new Map<string, { subjectId: SubjectId; topic: string; topicBn: string; correct: number; total: number; pct: number }>();
+  for (const r of results) {
+    const key = `${r.subjectId}|${r.topic}`;
+    const row = byTopic.get(key) ?? { subjectId: r.subjectId, topic: r.topic, topicBn: r.topicBn, correct: 0, total: 0, pct: 0 };
+    row.total += 1;
+    if (r.correct) row.correct += 1;
+    row.pct = Math.round((row.correct / row.total) * 100);
+    byTopic.set(key, row);
+  }
+
+  const active = memoryEnabled
+    ? Object.values(store.getStudent(params.studentId)?.misconceptions ?? {}).filter(
+        (m) => m.status === "active" && MISCONCEPTIONS[m.tag]?.examId === examId
+      )
+    : [];
+  return {
+    score: results.filter((r) => r.correct).length,
+    total: results.length,
+    memoryEnabled,
+    savedToMemory: memoryEnabled,
+    sessionDate,
+    results,
+    topicBreakdown: [...byTopic.values()],
+    revisionPlan: buildRevisionPlan(results, active, examId),
   };
 }
 
@@ -1351,8 +1749,8 @@ export async function askTutor(params: {
   let memoryBlock: string | null = null;
   if (memoryEnabled) {
     const recalled = await recall_with_batch(params.studentId, `${scopeLabel(scope)} | ${question}`);
-    studentMemory = isEmptyBriefing(recalled.student) ? "" : recalled.student.trim();
-    memoryBlock = buildMemoryPromptBlock(recalled.student, recalled.batch, scope);
+    studentMemory = isEmptyBriefing(recalled.student) ? "" : humanizeIds(recalled.student.trim(), lang);
+    memoryBlock = buildMemoryPromptBlock(humanizeIds(recalled.student, lang), humanizeIds(recalled.batch, lang), scope);
   }
 
   const systemPrompt = [
@@ -1365,7 +1763,7 @@ export async function askTutor(params: {
   ].join("\n");
   const userPrompt = `<student_question>\n${sanitizeForMemoryTag(question)}\n</student_question>`;
 
-  const llm = await generateOptionalLlmReply(systemPrompt, userPrompt);
+  const llm = await generateOptionalLlmReply(systemPrompt, userPrompt, lang);
   let answer: string;
   if (llm) {
     answer = llm;
@@ -1413,6 +1811,40 @@ export async function askTutor(params: {
   };
 }
 
+/** The first batch file, uploaded before files were labelled: it only covers Madhyamik Mathematics. */
+const DEFAULT_SYLLABUS_TITLE = "WBBSE Madhyamik & Foundation Math Syllabus";
+
+/**
+ * Does a file of the shared batch space belong to this exam AND subject? Files say so in their labels
+ * (or, for a subject syllabus, in their external id). A file that says neither is left out rather than guessed.
+ */
+export function sourceInScope(source: SourceRecord, scope: CurriculumScope): boolean {
+  if (!scope.examId || !scope.subjectId) return true;
+  const [, , exam, subject] = /^batchfile:(syllabus|notes):([^:]+):([^:]+):/.exec(source.externalId ?? "") ?? [];
+  const examId = source.labels.exam ?? exam ?? (source.title === DEFAULT_SYLLABUS_TITLE ? "madhyamik" : undefined);
+  const subjectId = source.labels.subject ?? subject ?? (source.title === DEFAULT_SYLLABUS_TITLE ? "mathematics" : undefined);
+  return examId === scope.examId && subjectId === scope.subjectId;
+}
+
+/**
+ * The shared batch space holds every exam's files, so a teacher locked to one subject gets only that
+ * subject's sources and only the recalled notes citing them. Geniffy ends each note with
+ * "[source title…, date]"; a note without a citation can't be placed, so it is dropped too.
+ */
+export function scopeBatchContext<T extends { contextText: string; sources: SourceRecord[] }>(batch: T, scope: CurriculumScope): T {
+  if (!scope.examId || !scope.subjectId) return batch;
+  const sources = batch.sources.filter((s) => sourceInScope(s, scope));
+  const cited = (line: string) => /\[([^[\]]+?)(?:…|\.\.\.)?,\s*\d{4}-\d{2}-\d{2}\]\s*$/.exec(line)?.[1]?.trim();
+  const contextText = batch.contextText
+    .split("\n")
+    .filter((line) => {
+      const title = cited(line);
+      return Boolean(title && sources.some((s) => s.title?.startsWith(title)));
+    })
+    .join("\n");
+  return { ...batch, sources, contextText };
+}
+
 export async function uploadDefaultSyllabusToBatch() {
   const filePath = path.resolve(process.cwd(), "data", "madhyamik_math_syllabus.md");
   const bytes = fs.readFileSync(filePath);
@@ -1429,7 +1861,8 @@ export async function uploadDefaultSyllabusToBatch() {
   const { source, reused } = await add_batch_file(new Uint8Array(bytes), {
     filename: "madhyamik_math_syllabus.md",
     externalId,
-    title: "WBBSE Madhyamik & Foundation Math Syllabus",
+    title: DEFAULT_SYLLABUS_TITLE,
+    labels: { exam: "madhyamik", subject: "mathematics" },
   });
   const result = {
     batchSpace: BATCH_SPACE_ID,
@@ -1438,7 +1871,7 @@ export async function uploadDefaultSyllabusToBatch() {
     reused,
     geniffyConfigured: true,
   };
-  rememberSyllabusUpload(result);
+  rememberSyllabusUpload(result, { examId: "madhyamik", subjectId: "mathematics" });
   return result;
 }
 
@@ -1474,12 +1907,15 @@ export async function uploadSubjectSyllabusToBatch(examId: ExamId, subjectId: Su
     labels: { kind: "batch_material", material: "subject_syllabus", exam: examId, subject: subjectId },
   });
   const result = { ...base, source, reused, geniffyConfigured: true };
-  rememberSyllabusUpload(result);
+  rememberSyllabusUpload(result, { examId, subjectId });
   return result;
 }
 
-export async function uploadCustomBatchFile(fileBuffer: Buffer, filename: string) {
-  const externalId = `batchfile:${createHash("sha256").update(fileBuffer).digest("hex").slice(0, 32)}`;
+export async function uploadCustomBatchFile(fileBuffer: Buffer, filename: string, scope: CurriculumScope = {}) {
+  const sha = createHash("sha256").update(fileBuffer).digest("hex").slice(0, 32);
+  const { examId, subjectId } = scope;
+  // the same file from two subjects is two uploads: each teacher only sees their own subject's files
+  const externalId = examId && subjectId ? `batchfile:notes:${examId}:${subjectId}:${sha}` : `batchfile:${sha}`;
   if (!is_geniffy_configured()) {
     return {
       batchSpace: BATCH_SPACE_ID,
@@ -1493,6 +1929,7 @@ export async function uploadCustomBatchFile(fileBuffer: Buffer, filename: string
     filename,
     externalId,
     title: filename,
+    ...(examId && subjectId ? { labels: { exam: examId, subject: subjectId } } : {}),
   });
   const result = {
     batchSpace: BATCH_SPACE_ID,
@@ -1501,7 +1938,7 @@ export async function uploadCustomBatchFile(fileBuffer: Buffer, filename: string
     reused,
     geniffyConfigured: true,
   };
-  rememberSyllabusUpload(result);
+  rememberSyllabusUpload(result, scope);
   return result;
 }
 
@@ -1537,6 +1974,7 @@ export function toStudentState(
       answer: a.studentAnswer,
       reasoning: a.reasoning,
       correct: a.correct,
+      ...(a.confidence ? { confidence: a.confidence } : {}),
       targetMisconception: findQuestion(a.questionId)?.misconceptionId ?? a.diagnosedMisconceptionId,
       misconception: a.correct ? null : a.diagnosedMisconceptionId,
       createdAt: new Date(`${a.date}T10:00:00+05:30`).toISOString(),
@@ -1619,22 +2057,29 @@ export class TeacherInputError extends Error {
 // Syllabus grounding
 // ---------------------------------------------------------------------------
 
-let lastSyllabusUpload: {
+interface SyllabusUploadInfo {
   filename: string;
   reused: boolean;
   sourceId: string | null;
   at: string;
   geniffyConfigured: boolean;
-} | null = null;
+}
 
-function rememberSyllabusUpload(r: { filename: string; reused: boolean; source: { id: string } | null; geniffyConfigured: boolean }) {
-  lastSyllabusUpload = {
+/** Last upload per exam + subject, so one teacher's status never shows another subject's file. */
+const lastSyllabusUploads = new Map<string, SyllabusUploadInfo>();
+const uploadKey = (scope: CurriculumScope) => `${scope.examId ?? "all"}:${scope.subjectId ?? "all"}`;
+
+function rememberSyllabusUpload(
+  r: { filename: string; reused: boolean; source: { id: string } | null; geniffyConfigured: boolean },
+  scope: CurriculumScope
+) {
+  lastSyllabusUploads.set(uploadKey(scope), {
     filename: r.filename,
     reused: r.reused,
     sourceId: r.source?.id ?? null,
     at: new Date().toISOString(),
     geniffyConfigured: r.geniffyConfigured,
-  };
+  });
 }
 
 function localSyllabusText(): string {
@@ -1656,7 +2101,21 @@ export function findSyllabusLine(text: string, misconceptionId: string): string 
     .filter((l) => l.length > 12);
   const hits = lines.filter((l) => needles.some((n) => mentions(l.toLowerCase(), n)));
   const best = hits.find((l) => /rule|identity|নিয়ম/i.test(l)) ?? hits[0];
-  return best ? best.slice(0, 220) : null;
+  return best ? stripRuleLabel(best).slice(0, 220) : null;
+}
+
+/** The Bengali rule for a trap, when this syllabus text carries it. */
+function findSyllabusLineBn(text: string, misconceptionId: string): string | null {
+  const rule = MISCONCEPTIONS[misconceptionId]?.remedyBn;
+  return rule && text.includes(rule) ? rule : null;
+}
+
+/** The subject's own rules, one per line: what the "active syllabus excerpt" shows when Geniffy adds nothing. */
+function subjectRules(scope: CurriculumScope, language: Language): string {
+  return Object.values(MISCONCEPTIONS)
+    .filter((d) => inScope(d, scope))
+    .map((d) => (language === "bn" ? `• ${d.titleBn}: ${d.remedyBn}` : `• ${d.titleEn}: ${d.remedyEn}`))
+    .join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -1665,7 +2124,7 @@ export function findSyllabusLine(text: string, misconceptionId: string): string 
 
 export interface RankedMisconception {
   misconception: (typeof MISCONCEPTIONS)[string];
-  activeStudents: Array<{
+  activeStudents: Array<ConfidenceStats & {
     id: string;
     name: string;
     wrongCount: number;
@@ -1676,16 +2135,25 @@ export interface RankedMisconception {
     reasoningStyle: ReasoningLanguage;
     lastUpdatedDate: string;
   }>;
-  masteredStudents: Array<{ id: string; name: string; masteredDate?: string }>;
+  masteredStudents: Array<ConfidenceStats & { id: string; name: string; masteredDate?: string }>;
   totalWrongAttempts: number;
+  /** wrong answers given while feeling sure, over all students */
+  confidentBlindSpots: number;
+  /** without a "Rule:" label */
   syllabusLine: string | null;
+  syllabusLineBn: string | null;
 }
+
+/** The syllabus line in the reader's language; the English one when the syllabus has no Bengali rule. */
+const syllabusLineIn = (r: RankedMisconception, language: Language) =>
+  language === "bn" ? (r.syllabusLineBn ?? r.syllabusLine) : r.syllabusLine;
 
 function rankMisconceptions(students: StudentState[], syllabusText: string, scope: CurriculumScope = {}): RankedMisconception[] {
   const grouped = new Map<string, RankedMisconception>();
   for (const s of students) {
     const profile = STUDENT_PROFILES[s.id];
     if (!profile) continue;
+    const { stats } = buildJourney(s);
     for (const m of Object.values(s.misconceptions)) {
       const def = MISCONCEPTIONS[m.tag];
       if (!def || !inScope(def, scope)) continue;
@@ -1696,12 +2164,16 @@ function rankMisconceptions(students: StudentState[], syllabusText: string, scop
           activeStudents: [],
           masteredStudents: [],
           totalWrongAttempts: 0,
+          confidentBlindSpots: 0,
           syllabusLine: findSyllabusLine(syllabusText, def.id),
+          syllabusLineBn: findSyllabusLineBn(syllabusText, def.id),
         };
         grouped.set(def.id, entry);
       }
       const wrongs = s.attempts.filter((a) => a.misconception === m.tag && !a.correct);
       entry.totalWrongAttempts += wrongs.length;
+      const calibration = stats[m.tag] ?? emptyConfidenceStats();
+      entry.confidentBlindSpots += calibration.confidentBlindSpots;
       if (m.status === "active") {
         const last = wrongs[wrongs.length - 1];
         entry.activeStudents.push({
@@ -1714,12 +2186,14 @@ function rankMisconceptions(students: StudentState[], syllabusText: string, scop
           lastReasoning: last?.reasoning || "(from Geniffy)",
           reasoningStyle: REASONING_STYLE[profile.id] ?? "en",
           lastUpdatedDate: istDate(m.lastSeenAt),
+          ...calibration,
         });
       } else {
         entry.masteredStudents.push({
           id: profile.id,
           name: profile.name,
           masteredDate: m.masteredAt ? istDate(m.masteredAt) : undefined,
+          ...calibration,
         });
       }
     }
@@ -1739,12 +2213,10 @@ function rankMisconceptions(students: StudentState[], syllabusText: string, scop
 function buildTomorrowPlan(ranked: RankedMisconception[], language: Language, groundedIn: string): string[] {
   const top = ranked.filter((r) => r.activeStudents.length > 0).slice(0, 3);
   const names = (r: RankedMisconception) => r.activeStudents.map((s) => s.name.split(" ")[0]).join(", ");
-  const ground = (r: RankedMisconception) =>
-    r.syllabusLine
-      ? language === "bn"
-        ? ` সিলেবাস: "${r.syllabusLine}"`
-        : ` Syllabus: "${r.syllabusLine}"`
-      : "";
+  const ground = (r: RankedMisconception, said = "") => {
+    const line = syllabusLineIn(r, language);
+    return line && line !== said ? (language === "bn" ? ` সিলেবাস: "${line}"` : ` Syllabus: "${line}"`) : "";
+  };
   if (top.length === 0) {
     return [
       language === "bn"
@@ -1756,7 +2228,7 @@ function buildTomorrowPlan(ranked: RankedMisconception[], language: Language, gr
   const plan =
     language === "bn"
       ? [
-          `১. ১০ মিনিট ওয়ার্ম-আপ — ${a!.misconception.titleBn} (${toBnDigits(a!.activeStudents.length)} জন: ${names(a!)}): ${a!.misconception.remedyBn}${ground(a!)}`,
+          `১. ১০ মিনিট ওয়ার্ম-আপ — ${a!.misconception.titleBn} (${toBnDigits(a!.activeStudents.length)} জন: ${names(a!)}): ${a!.misconception.remedyBn}${ground(a!, a!.misconception.remedyBn)}`,
           b
             ? `২. ১৫ মিনিট পড — ${b.misconception.titleBn} (${names(b)}): ওয়ার্কশিটের উদাহরণ বোর্ডে করে ২টি অনুশীলনী দিন।${ground(b)}`
             : "২. ১৫ মিনিট: যারা মাস্টার করেছে তারা জোড়ায় অন্যদের সাহায্য করবে।",
@@ -1766,7 +2238,7 @@ function buildTomorrowPlan(ranked: RankedMisconception[], language: Language, gr
           `৪. এক্সিট টিকিট: পরপর ২টি সঠিক উত্তর (যুক্তিসহ) দিলে ভুলটি মেমরিতে 'মাস্টার্ড' হিসেবে রিটায়ার হবে।`,
         ]
       : [
-          `1. 10-min warm-up — ${a!.misconception.titleEn} (${a!.activeStudents.length} students: ${names(a!)}): ${a!.misconception.remedyEn}${ground(a!)}`,
+          `1. 10-min warm-up — ${a!.misconception.titleEn} (${studentCount(a!.activeStudents.length)}: ${names(a!)}): ${a!.misconception.remedyEn}${ground(a!, a!.misconception.remedyEn)}`,
           b
             ? `2. 15-min pod — ${b.misconception.titleEn} (${names(b)}): board the worksheet's worked example, then 2 practice items.${ground(b)}`
             : "2. 15-min peer pod: students who mastered their traps coach a partner.",
@@ -1812,7 +2284,8 @@ export interface WorksheetSection {
 export interface RemedialWorksheet {
   language: Language;
   title: string;
-  batchId: string;
+  /** whose worksheet this is, in the worksheet's language: "WBJEE · Physics" */
+  batchLabel: string;
   date: string;
   instructions: string;
   sections: WorksheetSection[];
@@ -1847,7 +2320,7 @@ export function buildRemedialWorksheet(
       studentsAffected: r.activeStudents.map((s) => s.name),
       whyStudentsFail: bn ? def.explanationBn : def.explanationEn,
       studentQuote: quoteFrom ? quoteFrom.lastReasoning : null,
-      syllabusLine: r.syllabusLine,
+      syllabusLine: syllabusLineIn(r, language),
       workedExample: {
         questionId: example!.id,
         question: bn ? example!.promptBn : example!.promptEn,
@@ -1869,7 +2342,7 @@ export function buildRemedialWorksheet(
       : bn
         ? "প্রতিকারমূলক ওয়ার্কশিট — সব পরীক্ষা ও বিষয়"
         : "Remedial Worksheet — All Exams & Subjects",
-    batchId: BATCH_ID,
+    batchLabel: scopeLabel(scope, language) || (bn ? "সব পরীক্ষা ও বিষয়" : "All exams and subjects"),
     date,
     instructions: bn
       ? "প্রতিটি অংশে প্রথমে ভুল ও সঠিক পদ্ধতির উদাহরণটি পড়ো, তারপর অনুশীলনীগুলো যুক্তিসহ সমাধান করো।"
@@ -1909,7 +2382,7 @@ function worksheetMarkdown(ws: Omit<RemedialWorksheet, "markdown">): string {
         key: "Answer key (teacher only)",
         students: "For",
       };
-  const out: string[] = [`# ${ws.title}`, "", `**${L.batch}:** ${ws.batchId} · **${L.date}:** ${ws.date}`, "", `_${ws.instructions}_`, ""];
+  const out: string[] = [`# ${ws.title}`, "", `**${L.batch}:** ${ws.batchLabel} · **${L.date}:** ${ws.date}`, "", `_${ws.instructions}_`, ""];
   ws.sections.forEach((s, i) => {
     out.push(`## ${i + 1}. ${s.title} (${s.topic})`, "");
     out.push(`**${L.students}:** ${s.studentsAffected.join(", ")}`, "");
@@ -1953,14 +2426,15 @@ export async function getTeacherBatchOverview(
     .slice(0, 3)
     .map((r) => r.misconception.topic)
     .join(", ");
-  const batchContext = await get_batch_context(
+  const sharedContext = await get_batch_context(
     `Remediation rules and syllabus units for ${scopeLabel(scope) || "the batch"}: ${topTopics || "core chapters"}`
   ).catch((err) => ({
     configured: true,
     space: BATCH_SPACE_ID,
     contextText: `Batch context unavailable: ${err instanceof Error ? err.message : String(err)}`,
-    sources: [],
+    sources: [] as SourceRecord[],
   }));
+  const batchContext = scopeBatchContext(sharedContext, scope);
   const syllabusLoaded = batchContext.configured && batchContext.sources.length > 0;
   const localText = subjectEntry?.syllabusSummaryMd ?? localSyllabusText();
   const groundedIn = syllabusLoaded
@@ -1973,6 +2447,13 @@ export async function getTeacherBatchOverview(
   // official rule lines first: a Geniffy context summary sentence that merely mentions a "rule" must not
   // displace the syllabus rule itself (findSyllabusLine takes the first matching rule line)
   const syllabusText = syllabusLoaded ? `${localText}\n${batchContext.contextText}` : localText;
+  if (subjectEntry) {
+    batchContext.contextText = [subjectRules(scope, language), humanizeIds(batchContext.contextText, language)].filter(Boolean).join("\n\n");
+    batchContext.sources = batchContext.sources.map((s) => ({
+      ...s,
+      title: s.labels.material === "subject_syllabus" ? (language === "bn" ? subjectEntry.titleBn : subjectEntry.titleEn) : s.title,
+    }));
+  }
 
   const ranked = rankMisconceptions(students, syllabusText, scope);
   const top = ranked.find((r) => r.activeStudents.length > 0) ?? null;
@@ -2003,7 +2484,7 @@ export async function getTeacherBatchOverview(
       loaded: syllabusLoaded,
       sourceCount: batchContext.sources.length,
       groundedIn,
-      lastUpload: lastSyllabusUpload,
+      lastUpload: lastSyllabusUploads.get(uploadKey(scope)) ?? null,
     },
     syllabusLoaded,
     batchContext,
@@ -2036,6 +2517,7 @@ export function getTeacherStudentDrilldown(studentId: string, store: CohortStore
   const scope = teacherScopeOf({ examId: requestedScope.examId, subjectId: requestedScope.subjectId });
   const profile = assertStudentInScope(studentId, scope);
   const s = store.getStudent(studentId) ?? toStudentState(createInitialStudents()[studentId]!);
+  const { stats } = buildJourney(s);
   const rows = Object.values(s.misconceptions)
     .filter((m) => MISCONCEPTIONS[m.tag] && inScope(MISCONCEPTIONS[m.tag]!, scope))
     .map((m) => {
@@ -2058,6 +2540,7 @@ export function getTeacherStudentDrilldown(studentId: string, store: CohortStore
         firstSeenDate: istDate(wrongs[0]?.createdAt ?? m.lastSeenAt),
         lastReasoning: wrongs[wrongs.length - 1]?.reasoning ?? "",
         masteredDate: m.masteredAt ? istDate(m.masteredAt) : undefined,
+        ...(stats[m.tag] ?? emptyConfidenceStats()),
       };
     });
   return {
@@ -2065,6 +2548,7 @@ export function getTeacherStudentDrilldown(studentId: string, store: CohortStore
     scope: { examId: scope.examId ?? null, subjectId: scope.subjectId ?? null },
     active: rows.filter((r) => r.status === "active"),
     mastered: rows.filter((r) => r.status === "mastered"),
+    journey: journeyForUi(s, scope),
     timeline: [...s.attempts]
       .filter((a) => attemptInScope(a.questionId, scope))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -2216,7 +2700,7 @@ export async function askTeacherTutor(params: {
   let syllabusNotes = "";
   if (is_geniffy_configured()) {
     const batch = await withTimeout(get_batch_context(`Syllabus rules and remediation for ${scopeLabel(scope) || "the batch"}: ${question}`), 5000);
-    syllabusNotes = batch && batch.configured ? batch.contextText : "";
+    syllabusNotes = batch && batch.configured ? humanizeIds(scopeBatchContext(batch, scope).contextText) : "";
   }
   if (!syllabusNotes) {
     syllabusNotes = ranked
@@ -2235,7 +2719,7 @@ export async function askTeacherTutor(params: {
   ].join("\n");
   const userPrompt = `<teacher_question>\n${sanitizeForMemoryTag(question)}\n</teacher_question>`;
 
-  const llm = await generateOptionalLlmReply(systemPrompt, userPrompt);
+  const llm = await generateOptionalLlmReply(systemPrompt, userPrompt, lang);
   const answer = llm ?? teacherLocalAnswer(question, lang, scope, ranked, label);
   return {
     answer,
@@ -2266,7 +2750,9 @@ function teacherLocalAnswer(question: string, lang: Language, scope: CurriculumS
   const why = bn ? d.explanationBn : d.explanationEn;
   const names = (r: RankedMisconception) => r.activeStudents.map((s) => s.name.split(" ")[0]).join(", ");
   const quoteOf = (r: RankedMisconception) => r.activeStudents.find((s) => s.lastReasoning && !s.lastReasoning.startsWith("("))?.lastReasoning;
-  const rule = top.syllabusLine ? (bn ? ` সিলেবাস: ${top.syllabusLine}` : ` Syllabus: ${top.syllabusLine}`) : "";
+  const syllabusLine = syllabusLineIn(top, bn ? "bn" : "en");
+  const rule = syllabusLine ? (bn ? ` সিলেবাস: ${syllabusLine}` : ` Syllabus: ${syllabusLine}`) : "";
+  const stuck = (x: number) => `${studentCount(x)} ${x === 1 ? "is" : "are"} stuck`;
   const [example, variant] = questionsFor(d.id);
 
   switch (intent) {
@@ -2275,7 +2761,7 @@ function teacherLocalAnswer(question: string, lang: Language, scope: CurriculumS
       const also = next.map((r) => `${bn ? r.misconception.titleBn : r.misconception.titleEn} (${n(r.activeStudents.length)})`).join("; ");
       return bn
         ? `${label}-এ সবচেয়ে বেশি ক্ষতি করছে "${title}" — ${n(top.activeStudents.length)} জন আটকে আছে (${names(top)})। আগামীকাল ১০ মিনিটের ওয়ার্ম-আপ দিয়ে শুরু করুন: ${remedy}${rule}${also ? ` এরপর: ${also}।` : ""}`
-        : `The mistake hurting ${label} most is "${title}": ${n(top.activeStudents.length)} student(s) are stuck (${names(top)}). Open tomorrow with a 10-minute warm-up on it: ${remedy}${rule}${also ? ` Next in line: ${also}.` : ""}`;
+        : `The mistake hurting ${label} most is "${title}": ${stuck(top.activeStudents.length)} (${names(top)}). Open tomorrow with a 10-minute warm-up on it: ${remedy}${rule}${also ? ` Next in line: ${also}.` : ""}`;
     }
     case "blackboard": {
       if (!example) return bn ? `"${title}": ${remedy}` : `"${title}": ${remedy}`;
@@ -2299,8 +2785,8 @@ function teacherLocalAnswer(question: string, lang: Language, scope: CurriculumS
       const w = bn ? d.explanationBn : d.explanationEn;
       const r = bn ? d.remedyBn : d.remedyEn;
       return bn
-        ? `নোট — ${t}\nকেন ভুল হয়: ${w}\nমনে রাখো: ${r}${top.syllabusLine ? `\nসিলেবাস: ${top.syllabusLine}` : ""}`
-        : `Note — ${t}\nWhy it goes wrong: ${w}\nRemember: ${r}${top.syllabusLine ? `\nSyllabus: ${top.syllabusLine}` : ""}`;
+        ? `নোট — ${t}\nকেন ভুল হয়: ${w}\nমনে রাখো: ${r}${syllabusLine ? `\nসিলেবাস: ${syllabusLine}` : ""}`
+        : `Note — ${t}\nWhy it goes wrong: ${w}\nRemember: ${r}${syllabusLine ? `\nSyllabus: ${syllabusLine}` : ""}`;
     }
     default: {
       const def = topicFor(question, scope);
@@ -2308,7 +2794,7 @@ function teacherLocalAnswer(question: string, lang: Language, scope: CurriculumS
       if (def && inScope(def, scope)) {
         return bn
           ? `${def.titleBn}: ${def.remedyBn}${hit ? ` এই মুহূর্তে ${n(hit.activeStudents.length)} জন আটকে আছে${hit.activeStudents.length ? ` (${names(hit)})` : ""}।` : ""}`
-          : `${def.titleEn}: ${def.remedyEn}${hit ? ` Right now ${n(hit.activeStudents.length)} student(s) are stuck${hit.activeStudents.length ? ` (${names(hit)})` : ""}.` : ""}`;
+          : `${def.titleEn}: ${def.remedyEn}${hit ? ` Right now ${stuck(hit.activeStudents.length)}${hit.activeStudents.length ? ` (${names(hit)})` : ""}.` : ""}`;
       }
       const list = ranked
         .filter((r) => r.activeStudents.length > 0)
@@ -2352,6 +2838,7 @@ export async function getStudentMemoryInspection(
       active: uiStudent.misconceptions.filter((m) => m.status === "active"),
       mastered: uiStudent.misconceptions.filter((m) => m.status === "mastered"),
     },
+    journey: journeyForUi(student),
     geniffyStatus,
     lastRequestId: geniffyStatus.lastRequestId,
     llmMode: getLlmMode(),

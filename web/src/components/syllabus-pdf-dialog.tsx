@@ -3,7 +3,7 @@ import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { syllabusPdfUrl } from "@/lib/api";
-import { examName, subjectName } from "@/lib/curriculum";
+import { classScope, examName, subjectName } from "@/lib/curriculum";
 import type { ExamId, SubjectId, SubjectSyllabusMeta } from "@/lib/types";
 import { useApp } from "@/state/app-state";
 
@@ -14,12 +14,6 @@ function canPreviewPdfInline(): boolean {
   return flag !== false;
 }
 
-const CLASS_SCOPE: Record<ExamId, { en: string; bn: string }> = {
-  madhyamik: { en: "Class X only", bn: "শুধু দশম শ্রেণি" },
-  hs: { en: "Class XII only", bn: "শুধু দ্বাদশ শ্রেণি" },
-  wbjee: { en: "Class XI + XII", bn: "একাদশ + দ্বাদশ শ্রেণি" },
-  neet: { en: "Class XI + XII", bn: "একাদশ + দ্বাদশ শ্রেণি" },
-};
 
 /**
  * Accessible modal that previews one (exam, subject)'s official syllabus PDF from the
@@ -41,7 +35,7 @@ export function SyllabusPdfDialog({
 }) {
   const { t, lang, bootstrap } = useApp();
   const bn = lang === "bn";
-  const scope = syllabusMeta?.classScope ?? CLASS_SCOPE[examId][bn ? "bn" : "en"];
+  const scope = classScope(examId, lang);
   const heading = [examName(bootstrap, examId, lang), subjectName(bootstrap, subjectId, lang), scope].filter(Boolean).join(" · ");
   const viewUrl = syllabusPdfUrl(examId, subjectId);
   const downloadUrl = syllabusPdfUrl(examId, subjectId, true);

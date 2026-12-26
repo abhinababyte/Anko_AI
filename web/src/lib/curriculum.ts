@@ -16,6 +16,18 @@ export function subjectName(bootstrap: Bootstrap | null, subjectId: SubjectId | 
   return lang === "bn" ? m.nameBn : m.nameEn;
 }
 
+const CLASS_SCOPE: Record<ExamId, { en: string; bn: string }> = {
+  madhyamik: { en: "Class X only", bn: "শুধু দশম শ্রেণি" },
+  hs: { en: "Class XII only", bn: "শুধু দ্বাদশ শ্রেণি" },
+  wbjee: { en: "Class XI + XII", bn: "একাদশ + দ্বাদশ শ্রেণি" },
+  neet: { en: "Class XI + XII", bn: "একাদশ + দ্বাদশ শ্রেণি" },
+};
+
+/** Which classes an exam's official syllabus covers. */
+export function classScope(examId: ExamId | null | undefined, lang: Lang): string {
+  return examId ? CLASS_SCOPE[examId][lang] : "";
+}
+
 export function chapterTitle(chapter: Pick<ChapterDef, "titleEn" | "titleBn"> | undefined, lang: Lang): string {
   if (!chapter) return "";
   return lang === "bn" ? chapter.titleBn : chapter.titleEn;
@@ -28,3 +40,9 @@ export function subjectsOf(bootstrap: Bootstrap | null, examId: ExamId | null | 
 }
 
 export const EXAM_ORDER: ExamId[] = ["madhyamik", "hs", "wbjee", "neet"];
+
+/** A question topic in the reader's language (attempts store only the English name). */
+export function topicName(bootstrap: Bootstrap | null, topic: string, lang: Lang): string {
+  if (lang === "en") return topic;
+  return Object.values(bootstrap?.misconceptions ?? {}).find((m) => m.topic === topic)?.topicBn ?? topic;
+}

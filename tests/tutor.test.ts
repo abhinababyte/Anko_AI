@@ -588,6 +588,8 @@ await test("8. student routes: exam from the signed cookie, subject / chapter va
     assert.equal((await post("/api/tutor/ask", { question: "hi", subjectId: "geography" })).status, 400);
 
     const boot = (await (await fetch(`${base}/api/bootstrap`)).json()) as any;
+    assert.deepEqual(boot.questions, data.QUESTION_BANK.map((q) => ({ id: q.id, topic: q.topic })), "public bootstrap carries no answers");
+    assert.doesNotMatch(JSON.stringify(boot), /acceptedAnswers|canonicalAnswer|commonTrapAnswers|hintEn|reasoningChips/);
     assert.equal(boot.chapters.length, 143);
     assert.deepEqual(Object.keys(boot.examSubjects).sort(), ["hs", "madhyamik", "neet", "wbjee"]);
     assert.equal(boot.teachers.length, 4);
@@ -599,6 +601,269 @@ await test("8. student routes: exam from the signed cookie, subject / chapter va
     assert.equal(boot.students.find((s: any) => s.id === "subham").examId, "neet");
   } finally {
     server.close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+await test("9. confidence is optional: same grading and 2/2 streak without it, flags with it, relapse counted", async () => {
+  const store = await freshStore();
+  const go = (questionId: string, studentAnswer: string, day: string, confidence?: "sure" | "unsure", language: "en" | "bn" = "en") =>
+    tutor.submitAttempt({ studentId: "priya", questionId, studentAnswer, reasoning: "", sessionDate: `2026-12-${day}`, language, confidence }, store);
+  const tag = "sign_distribution";
+  const m = () => store.getStudent("priya")!.misconceptions[tag]!;
+  const summary = async () =>
+    (await tutor.openTutorSession({ studentId: "priya", sessionDate: "2026-12-20" }, store)).student!.misconceptions.find((x) => x.misconceptionId === tag)!;
+
+  // no rating: no flag, and nothing extra is stored
+  let r = await go("alg_1", "3x - 4", "10");
+  assert.deepEqual([r.confidenceFlag, r.confidenceNote, r.masteryAction], [null, null, "flagged"]);
+  assert.ok(!("confidence" in store.getStudent("priya")!.attempts[0]!), "legacy record shape unchanged");
+  assert.deepEqual(
+    [(await summary()).confidentBlindSpots, (await summary()).fragileSolves, (await summary()).relapseCount, (await summary()).lastConfidence],
+    [0, 0, 0, null]
+  );
+
+  // right + unsure still moves the streak by one
+  r = await go("alg_2", "4a + 5", "11", "unsure");
+  assert.equal(r.confidenceFlag, "fragile_solve");
+  assert.match(r.confidenceNote!, /marked Not Sure/);
+  assert.deepEqual([r.masteryAction, m().streak], ["progress", 1]);
+
+  // wrong + sure after 1/2 = blind spot and a relapse
+  r = await go("alg_3", "5y - 6", "12", "sure", "bn");
+  assert.equal(r.confidenceFlag, "confident_blind_spot");
+  assert.match(r.confidenceNote!, /নিশ্চিত ছিলে/);
+  assert.deepEqual([r.masteryAction, m().status, m().streak], ["flagged", "active", 0]);
+
+  // wrong again straight away is not another relapse; expected ratings raise no flag
+  r = await go("alg_1", "3x - 4", "13", "unsure");
+  assert.equal(r.confidenceFlag, null);
+  r = await go("alg_1", "3x + 4", "14", "sure");
+  assert.equal(r.confidenceFlag, null);
+  r = await go("alg_2", "4a + 5", "15");
+  assert.equal(r.masteryAction, "retired_mastered", "2/2 rule unchanged");
+
+  // missed after mastery = second relapse
+  await go("alg_3", "5y - 6", "16");
+  const s = await summary();
+  assert.deepEqual([s.confidentBlindSpots, s.fragileSolves, s.relapseCount, s.lastConfidence], [1, 1, 2, "sure"]);
+
+  const { journey } = await tutor.getStudentMemoryInspection("priya", store);
+  assert.deepEqual(
+    journey.map((e) => e.badges),
+    [["trap_logged"], ["progress", "fragile_solve"], ["relapsed", "confident_blind_spot"], ["trap_logged"], ["progress"], ["mastered"], ["relapsed"]]
+  );
+  assert.deepEqual(journey.map((e) => e.id), store.getStudent("priya")!.attempts.map((a) => a.id), "one node per real attempt, in order");
+  assert.deepEqual([journey[2]!.answer, journey[2]!.date, journey[2]!.confidence], ["5y - 6", "2026-12-12", "sure"]);
+
+  // memory OFF: flagged for this answer, never saved
+  const before = store.getStudent("priya")!.attempts.length;
+  const off = await tutor.submitAttempt(
+    { studentId: "priya", questionId: "alg_1", studentAnswer: "3x - 4", reasoning: "", sessionDate: "2026-12-17", language: "en", confidence: "sure", memoryEnabled: false },
+    store
+  );
+  assert.deepEqual([off.saved, off.confidenceFlag], [false, "confident_blind_spot"]);
+  assert.equal(store.getStudent("priya")!.attempts.length, before);
+  await store.stop();
+});
+
+// ---------------------------------------------------------------------------
+await test("10. POST /api/tutor/attempt: bad confidence -> 400 invalid_confidence, missing / empty accepted", async () => {
+  const store = await freshStore();
+  const server = createApp(store).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const login = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId: "arjun" }),
+    });
+    const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const post = (extra: Record<string, unknown>) =>
+      fetch(`${base}/api/tutor/attempt`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ questionId: "frac_1", studentAnswer: "2/5", reasoning: "", sessionDate: "2026-12-10", ...extra }),
+      });
+    for (const confidence of ["maybe", "SURE", 1, true, {}]) {
+      const r = await post({ confidence });
+      assert.equal(r.status, 400, JSON.stringify(confidence));
+      assert.equal(((await r.json()) as any).error, "invalid_confidence");
+    }
+    assert.equal(store.getStudent("arjun"), null, "a rejected attempt is never saved");
+    for (const extra of [{}, { confidence: "" }, { confidence: null }]) {
+      const r = await post(extra);
+      assert.equal(r.status, 200);
+      assert.equal(((await r.json()) as any).confidenceFlag, null);
+    }
+    const sure = (await (await post({ confidence: "sure" })).json()) as any;
+    assert.deepEqual([sure.confidenceFlag, sure.attempt.confidence], ["confident_blind_spot", "sure"]);
+  } finally {
+    server.close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+/** An app on a random port with a logged-in fetch per user. */
+async function serve(store: InstanceType<typeof CohortStore>) {
+  const server = createApp(store).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const login = async (body: Record<string, string>) => {
+    const r = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    assert.equal(r.status, 200);
+    return (r.headers.get("set-cookie") ?? "").split(";")[0]!;
+  };
+  const post = async (path: string, body: unknown, cookie = "") => {
+    const r = await fetch(`${base}${path}`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  return { login, post, close: () => server.close() };
+}
+
+await test("11. POST /api/tutor/mock: 401 / 403, 5 questions of the student's exam, no answers, traps first, generic when OFF", async () => {
+  const store = await freshStore();
+  await tutor.resetDemoCohort(store);
+  const { login, post, close } = await serve(store);
+  try {
+    const mock = "/api/tutor/mock";
+    assert.equal((await post(mock, {})).status, 401);
+    assert.equal((await post(mock, {}, await login({ userId: "anirban", exam: "madhyamik", subject: "mathematics" }))).status, 403);
+    const rohan = await login({ userId: "rohan" });
+    assert.equal((await post(mock, { subjectId: "biology" }, rohan)).status, 400, "not a Madhyamik subject");
+
+    // every student, both modes: 5 distinct questions of their own exam and only the allowed fields
+    const allowed = ["questionId", "promptEn", "promptBn", "questionFormat", "options", "topic", "topicBn", "examSourceBadge", "subjectId", "chapterId", "selectionReason"];
+    for (const [id, profile] of Object.entries(data.STUDENT_PROFILES)) {
+      const cookie = await login({ userId: id });
+      for (const memoryEnabled of [true, false]) {
+        const r = await post(mock, { memoryEnabled, examId: "neet" }, cookie); // a body exam is ignored
+        assert.equal(r.status, 200);
+        const ids = r.json.questions.map((q: any) => q.questionId);
+        assert.equal(new Set(ids).size, 5, `${id}: 5 distinct`);
+        assert.ok(ids.every((q: string) => data.findQuestion(q)!.examId === profile.examId), `${id}: own exam only`);
+        for (const q of r.json.questions) {
+          assert.deepEqual(Object.keys(q).filter((k) => !allowed.includes(k)), []);
+          for (const o of q.options ?? []) assert.deepEqual(Object.keys(o).sort(), ["label", "textBn", "textEn", "value"]);
+          if (!memoryEnabled) assert.equal(q.selectionReason, "generic_practice");
+        }
+        assert.doesNotMatch(JSON.stringify(r.json), /acceptedAnswers|canonicalAnswer|commonTrapAnswers|hintEn|reasoningChips/);
+        assert.ok(r.json.questions.filter((q: any) => q.selectionReason === "retention_check").length <= 1);
+      }
+    }
+
+    // Rohan (seeded): two active traps first, one retired trap as a check, then new syllabus items
+    const maths = { subjectId: "mathematics" };
+    const trapOf = (q: any) => data.findQuestion(q.questionId)!.misconceptionId;
+    let set = (await post(mock, maths, rohan)).json.questions;
+    assert.deepEqual(set.map((q: any) => q.selectionReason), ["active_trap", "active_trap", "retention_check", "syllabus_practice", "syllabus_practice"]);
+    assert.deepEqual(set.slice(0, 2).map(trapOf).sort(), ["adding_denominators", "quadratic_missing_root"]);
+    assert.equal(trapOf(set[2]), "bracket_expansion_power");
+    assert.ok(set.every((q: any) => q.subjectId === "mathematics"));
+
+    // a confident slip moves that trap to the front
+    await tutor.submitAttempt({ studentId: "rohan", questionId: "quad_1", studentAnswer: "5", reasoning: "", sessionDate: "2026-12-18", confidence: "sure" }, store);
+    set = (await post(mock, maths, rohan)).json.questions;
+    assert.deepEqual([set[0].selectionReason, trapOf(set[0])], ["blind_spot_priority", "quadratic_missing_root"]);
+    assert.deepEqual([set[1].selectionReason, trapOf(set[1])], ["active_trap", "adding_denominators"]);
+
+    // a fresh set keeps the priorities but not the questions
+    const again = (await post(mock, { ...maths, excludeQuestionIds: set.map((q: any) => q.questionId) }, rohan)).json.questions;
+    assert.equal(trapOf(again[0]), "quadratic_missing_root");
+    assert.ok(again.every((q: any) => !set.some((s: any) => s.questionId === q.questionId)));
+
+    // a small subject comes first and other subjects of the exam fill the rest
+    const history = (await post(mock, { subjectId: "history" }, rohan)).json.questions;
+    assert.equal(history.filter((q: any) => q.subjectId === "history").length, 3);
+
+    // OFF is the same for every student of the exam
+    const off = { ...maths, memoryEnabled: false, sessionDate: "2026-12-18" };
+    assert.deepEqual((await post(mock, off, rohan)).json.questions, (await post(mock, off, await login({ userId: "arjun" }))).json.questions);
+  } finally {
+    close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+await test("12. POST /api/tutor/mock/submit: bad input saves nothing, OFF never writes, ON saves, scores and plans from real traps", async () => {
+  const store = await freshStore();
+  await tutor.resetDemoCohort(store);
+  const { login, post, close } = await serve(store);
+  try {
+    const url = "/api/tutor/mock/submit";
+    const rohan = await login({ userId: "rohan" });
+    const item = (questionId: string, studentAnswer: string, extra: Record<string, unknown> = {}) => ({ questionId, studentAnswer, ...extra });
+    const good = item("frac_1", "5/6");
+    const before = JSON.stringify(store.getStudent("rohan"));
+
+    assert.equal((await post(url, { items: [good] })).status, 401);
+    assert.equal((await post(url, { items: [good] }, await login({ userId: "anirban", exam: "madhyamik", subject: "mathematics" }))).status, 403);
+    const bad: Array<[unknown, number, string]> = [
+      [undefined, 400, "invalid_items"],
+      [[], 400, "invalid_items"],
+      ["frac_1", 400, "invalid_items"],
+      [["frac_1", "frac_2", "frac_3", "alg_1", "alg_2", "alg_3"].map((q) => item(q, "1")), 400, "invalid_items"],
+      [[good, null], 400, "unknown_question"],
+      [[good, item("nope", "1")], 400, "unknown_question"],
+      [[good, good], 400, "duplicate_question"],
+      [[good, item("frac_2", "  ")], 400, "answer_required"],
+      [[good, item("alg_1", "1", { confidence: "maybe" })], 400, "invalid_confidence"],
+      [[good, item("mole_1", "A")], 403, "forbidden_exam_scope"],
+    ];
+    for (const [items, status, error] of bad) {
+      const r = await post(url, { items }, rohan);
+      assert.deepEqual([r.status, r.json.error], [status, error]);
+    }
+    assert.equal(JSON.stringify(store.getStudent("rohan")), before, "a rejected mock saves none of its answers");
+
+    const items = [
+      item("frac_1", "2/5", { reasoning: "added top and bottom", confidence: "sure" }),
+      item("quad_1", "5, -5", { confidence: "unsure" }),
+      item("iden_1", data.findQuestion("iden_1")!.canonicalAnswer),
+      item("alg_1", "3x - 4"),
+      item("trig_1", data.findQuestion("trig_1")!.canonicalAnswer, { confidence: "sure" }),
+    ];
+    const flags = ["confident_blind_spot", "fragile_solve", null, null, null];
+
+    // ---- OFF ----
+    const off = await post(url, { items, memoryEnabled: false, sessionDate: "2026-12-19" }, rohan);
+    assert.equal(off.status, 200);
+    assert.deepEqual([off.json.score, off.json.total, off.json.memoryEnabled, off.json.savedToMemory], [3, 5, false, false]);
+    assert.deepEqual(off.json.results.map((r: any) => r.confidenceFlag), flags);
+    assert.ok(off.json.results.every((r: any) => r.masteryAction === "not_tracked"));
+    assert.equal(JSON.stringify(store.getStudent("rohan")), before, "OFF leaves the store alone");
+    assert.doesNotMatch(JSON.stringify(off.json.revisionPlan), /Still active/, "OFF plan knows nothing about saved traps");
+
+    // ---- ON ----
+    const n = store.getStudent("rohan")!.attempts.length;
+    const on = (await post(url, { items, sessionDate: "2026-12-19" }, rohan)).json;
+    assert.deepEqual([on.score, on.total, on.savedToMemory], [3, 5, true]);
+    assert.deepEqual(on.results.map((r: any) => r.correct), [false, true, true, false, true]);
+    assert.deepEqual(on.results.map((r: any) => r.confidenceFlag), flags);
+    assert.deepEqual(on.results.map((r: any) => r.masteryAction), ["flagged", "progress", "general_correct", "flagged", "general_correct"]);
+    assert.deepEqual([on.results[0].diagnosedMisconceptionId, on.results[0].canonicalAnswer, on.results[0].studentAnswer], ["adding_denominators", "5/6", "2/5"]);
+    const saved = store.getStudent("rohan")!;
+    assert.deepEqual(saved.attempts.slice(n).map((a) => [a.questionId, a.confidence]), items.map((i: any) => [i.questionId, i.confidence]));
+    assert.deepEqual([saved.misconceptions.quadratic_missing_root!.streak, saved.misconceptions.sign_distribution!.status], [1, "active"]);
+    assert.deepEqual(on.topicBreakdown.map((b: any) => [b.topic, b.correct, b.total, b.pct])[0], [data.findQuestion("frac_1")!.topic, 0, 1, 0]);
+    assert.equal(on.topicBreakdown.reduce((s: number, b: any) => s + b.correct, 0), on.score);
+
+    const plan = on.revisionPlan;
+    assert.deepEqual(plan.map((d: any) => d.day), [1, 2, 3]);
+    assert.deepEqual(plan[0].tasks.map((x: any) => x.misconceptionId), ["adding_denominators", "sign_distribution"], "blind spot first, then the other wrong answer");
+    assert.match(plan[0].tasks[0].en, /^Blind spot first/);
+    assert.deepEqual(plan[1].tasks.map((x: any) => x.misconceptionId), ["quadratic_missing_root"]);
+    assert.match(plan[2].tasks[0].en, /Beat today's 3\/5/);
+    for (const d of plan) for (const x of d.tasks) assert.match(x.bn, /[\u0980-\u09FF]/);
+
+    // the second right answer on the trap retires it, exactly as in single-question practice
+    const second = (await post(url, { items: [item("quad_2", data.findQuestion("quad_2")!.canonicalAnswer)], sessionDate: "2026-12-20" }, rohan)).json;
+    assert.equal(second.results[0].masteryAction, "retired_mastered");
+    assert.deepEqual(second.revisionPlan[1].tasks.map((x: any) => x.misconceptionId).sort(), ["adding_denominators", "sign_distribution"], "day 2 lists the traps still active");
+  } finally {
+    close();
     await store.stop();
   }
 });

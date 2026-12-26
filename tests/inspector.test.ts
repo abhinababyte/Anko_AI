@@ -141,10 +141,13 @@ await test("1. inspector splits active vs retired memories; sources use saidAt",
     { id: 2, text: "Keeps the minus", kind: "detail", status: "corrected", said_at: "2026-12-09T04:30:00Z", quote: "kept -4" },
     { id: 3, text: "Only positive root", kind: "detail", status: "superseded", said_at: "2026-12-05T04:30:00Z", quote: null },
     { id: 4, text: "Clashing fact", kind: "detail", status: "clash", said_at: null },
+    { id: 5, text: "Repeated fact", kind: "detail", status: "corroborated", said_at: null },
+    { id: 6, text: "Struck fact", kind: "detail", status: "struck", said_at: null },
+    { id: 7, text: "Same clash, export() name", kind: "detail", status: "conflicted", said_at: null },
   ];
   const split = memory.splitMemories(listed, exported);
-  assert.deepEqual(split.activeMemories.map((m) => m.id).sort(), [1, 4]);
-  assert.deepEqual(split.retiredMemories.map((m) => m.id).sort(), [2, 3]);
+  assert.deepEqual(split.activeMemories.map((m) => m.id).sort(), [1, 4, 5, 7], "corroborated and conflicted memories stay active");
+  assert.deepEqual(split.retiredMemories.map((m) => m.id).sort(), [2, 3, 6]);
   assert.equal(split.activeMemories.find((m) => m.id === 1)!.quote, "I added 2+3=5", "quote preserved");
   assert.equal(split.retiredMemories.find((m) => m.id === 2)!.quote, "kept -4");
   assert.equal(split.retiredMemories.find((m) => m.id === 2)!.status, "corrected", "export() status wins");
@@ -175,8 +178,8 @@ await test("1. inspector splits active vs retired memories; sources use saidAt",
   await tutor.resetDemoCohort(store); // rohan: bracket mastered, fractions + quadratics active
   const spaces = new Map([["rohan", { memories: listed, exported, sources: [src] }]]);
   const insp = await tutor.getStudentMemoryInspection("rohan", store, { inspect: fakeInspect(spaces) });
-  assert.deepEqual(insp.activeMemories.map((m: InspectedMemory) => m.id).sort(), [1, 4]);
-  assert.deepEqual(insp.retiredMemories.map((m: InspectedMemory) => m.id).sort(), [2, 3]);
+  assert.deepEqual(insp.activeMemories.map((m: InspectedMemory) => m.id).sort(), [1, 4, 5, 7]);
+  assert.deepEqual(insp.retiredMemories.map((m: InspectedMemory) => m.id).sort(), [2, 3, 6]);
   assert.deepEqual(insp.localMisconceptions.mastered.map((m) => m.misconceptionId), ["bracket_expansion_power"]);
   assert.deepEqual(
     insp.localMisconceptions.active.map((m) => m.misconceptionId).sort(),
@@ -326,6 +329,10 @@ await test("3. LLM timeout / non-200 / rejection fall back to the bilingual engi
     );
     assert.equal(await tutor.generateOptionalLlmReply("s", "u"), "LLM says hi");
 
+    // and never repeats an internal question id
+    mockFetch(async () => Response.json({ candidates: [{ content: { parts: [{ text: "Last time, on question quad_2, you kept one root." }] } }] }));
+    assert.equal(await tutor.generateOptionalLlmReply("s", "u"), "Last time, on a Quadratic Equations question, you kept one root.");
+
     // tutor turns never throw when the LLM is down
     mockFetch(async () => Promise.reject(new TypeError("fetch failed")));
     const store = new CohortStore({ file: stateFile() });
@@ -449,6 +456,107 @@ $$\text{LCM} = 2 \times 3 = 6$$
   // brand name is always অঙ্ক AI, whatever romanised spelling the model emits
   assert.equal(tutor.cleanLlmText("Hello! I am Anko AI, and AnkoAI helps you"), "Hello! I am অঙ্ক AI, and অঙ্ক AI helps you");
   assert.equal(tutor.cleanLlmText("ANKO-AI says hi"), "অঙ্ক AI says hi");
+});
+
+// ---------------------------------------------------------------------------
+await test("6. POST /api/memory/query: 401 / 403 / 400, only the cookie's space, real telemetry, offline answer", async () => {
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  await tutor.resetDemoCohort(store);
+  const stateBefore = JSON.stringify(store.getStudent("rohan"));
+  const server = createApp(store).listen(0); // real memory ops: the SDK runs, only the network is faked
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  const sent: Array<{ path: string; space: string | null; body: any }> = [];
+  let geniffyDown = false;
+  try {
+    const rohan = await login(base, "rohan");
+    const teacher = await login(base, "teacher");
+    const post = (cookie: string, body: unknown) =>
+      fetch(`${base}/api/memory/query`, {
+        method: "POST",
+        headers: { ...(cookie ? { cookie } : {}), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    // offline: a clear local answer, no remote call, no invented latency
+    const callsOffline = memory.get_geniffy_status().calls;
+    const offRes = await post(rohan, { question: "What mistakes have I repeated?" });
+    assert.equal(offRes.status, 200);
+    const off = (await offRes.json()) as any;
+    assert.deepEqual([off.configured, off.space, off.briefing], [false, "student_rohan", ""]);
+    assert.match(off.contextText, /not configured[\s\S]*student_rohan[\s\S]*2 active mistakes, 1 mastered/);
+    assert.equal(off.geniffyStatus.calls, callsOffline);
+
+    process.env.GENIFFY_API_KEY = "gnf-test-SECRET-789";
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.hostname === "127.0.0.1") return realFetch(input, init);
+      sent.push({ path: url.pathname, space: new Headers(init?.headers).get("x-geniffy-space"), body: JSON.parse(String(init?.body)) });
+      await new Promise((r) => setTimeout(r, 20));
+      if (geniffyDown) {
+        return Response.json(
+          { error: { code: "bad_request", message: "refused for key gnf-test-SECRET-789" } },
+          { status: 400, headers: { "x-request-id": "req_test_1" } }
+        );
+      }
+      return Response.json(url.pathname === "/v1/context" ? { context: "Keeps only the positive root" } : { briefing: "- x² = 16 so x = 4" });
+    }) as typeof fetch;
+
+    // rejected requests never reach Geniffy
+    assert.equal((await post("", { question: "hi" })).status, 401);
+    assert.equal((await post(teacher, { question: "hi", studentId: "rohan" })).status, 403);
+    for (const body of [{}, { question: "" }, { question: "  \n\t " }, { question: 42 }]) {
+      const r = await post(rohan, body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.deepEqual(await r.json(), { error: "question_required" });
+    }
+    assert.equal(sent.length, 0);
+
+    // the body aims at priya: ignored, the cookie decides
+    const callsBefore = memory.get_geniffy_status().calls;
+    const res = await post(rohan, { question: "  Which root do I forget?  ", studentId: "priya", userId: "priya" });
+    assert.equal(res.status, 200);
+    const out = (await res.json()) as any;
+    assert.deepEqual(sent.map((s) => s.path).sort(), ["/v1/briefing", "/v1/context"]);
+    assert.ok(sent.every((s) => s.space === "student_rohan"), "only rohan's space is read");
+    assert.deepEqual(
+      [out.configured, out.space, out.question, out.contextText, out.briefing],
+      [true, "student_rohan", "Which root do I forget?", "Keeps only the positive root", "- x² = 16 so x = 4"]
+    );
+    assert.ok(Number.isInteger(out.latencyMs) && out.latencyMs >= 15, `measured, not invented: ${out.latencyMs}`);
+    assert.ok(!Number.isNaN(Date.parse(out.queriedAt)));
+    const status = out.geniffyStatus;
+    assert.equal(status.calls, callsBefore + 2);
+    assert.ok(["context", "briefing"].includes(status.lastOp));
+    assert.ok(status.lastLatencyMs >= 15 && status.lastLatencyMs <= out.latencyMs + 1);
+
+    // long questions are capped at 400 characters
+    sent.length = 0;
+    const long = (await (await post(rohan, { question: "x".repeat(1000) })).json()) as any;
+    assert.equal(long.question.length, 400);
+    assert.equal(sent.find((s) => s.path === "/v1/context")!.body.question.length, 400);
+
+    // a failed call records its real request id and latency, with the key redacted
+    geniffyDown = true;
+    console.error = () => {};
+    const down = await post(rohan, { question: "again?" });
+    assert.ok(down.status >= 500);
+    assert.doesNotMatch(await down.text(), /SECRET/, "no key in the error sent to the browser");
+    const after = memory.get_geniffy_status();
+    assert.equal(after.lastRequestId, "req_test_1");
+    assert.ok(after.lastLatencyMs! >= 15);
+    assert.doesNotMatch(JSON.stringify(after), /SECRET/);
+
+    assert.equal(JSON.stringify(store.getStudent("rohan")), stateBefore, "asking never changes the local tracker");
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    process.env.GENIFFY_API_KEY = "";
+    server.close();
+    await store.stop();
+  }
 });
 
 rmSync(tmpRoot, { recursive: true, force: true });

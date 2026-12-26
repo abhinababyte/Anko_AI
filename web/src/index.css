@@ -1,20 +1,76 @@
 @import "tailwindcss";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/fraunces/wght-italic.css";
 @import "@fontsource-variable/plus-jakarta-sans";
 @import "@fontsource-variable/noto-sans-bengali";
 @import "@fontsource-variable/jetbrains-mono";
 
 /*
- * অঙ্ক AI — Cool Slate-Mist + Deep Teal-Blue + Warm Amber palette (tuned to the logo's
- * #16213A ink, #1A93DF sky and #F97316 amber).
- *   #E9EFF6 cool mist canvas (with a faint sky / amber ambient glow)
- *   #FFFFFF elevated focal cards (sign-in, practice sheet) lifted by soft shadows
- *   #DCE5F0 recessed slate inset wells & margin tracks
- *   #C9D5E4 / #B5C4D8 hairline rules with clear definition on the tinted canvas
- *   #14171A deep ink charcoal typography
- *   #0B5E73 deep teal-blue primary actions & mastery
- *   #D97706 / #B45309 warm amber past-mistake highlights
+ * অঙ্ক AI — Archival Paper & Ink.
+ *   paper    #F7F5F0 flat canvas · #FFFFFF focal sheets · #EFECE4 inset wells · #E2DDD3 / #CEC7B8 rules
+ *   ink      #161A22 text · #121A2B logo navy (dark trace card, overlays)
+ *   action   #0E5A6D teal-ink: buttons, active pills, selected states
+ *   mastered #2F6B4F forest green: solved, 2/2, clear, retired. Never used for an action
+ *   mistake  #9A4708 rust text. --amber-fill (3.2–3.8:1) is for dots and bars only, never for text
+ *   danger   #A61B29 blind spots, relapses, erasing
+ *   sky      #1A93DF only the logo mark and keyboard focus rings
+ * Every text colour here is at least 4.5:1 on canvas, sheets, wells and its own tint.
  */
 :root {
+  --background: #f7f5f0;
+  --foreground: #161a22;
+  --card: #efece4;
+  --card-foreground: #161a22;
+  --popover: #ffffff;
+  --popover-foreground: #161a22;
+  --primary: #0e5a6d;
+  --primary-hover: #0a4554;
+  --primary-foreground: #ffffff;
+  --secondary: #efece4;
+  --secondary-foreground: #161a22;
+  --muted: #efece4;
+  --muted-foreground: #535b6b;
+  --accent: #e6e0d3;
+  --accent-foreground: #161a22;
+  --destructive: #a61b29;
+  --danger-tint: #fdecee;
+  --danger-line: #efc2c7;
+  --border: #e2ddd3;
+  --input: #cec7b8;
+  --ring: #1a93df;
+  --radius: 0.75rem;
+
+  --paper: #f7f5f0;
+  --paper-2: #efece4;
+  --paper-sheet: #ffffff;
+  --chalkboard: #121a2b;
+  --line-2: #cec7b8;
+  --ink-2: #2e3542;
+  --faint: #5b6372;
+
+  --cobalt-ink: #0c6ba3;
+  --cobalt-tint: #e6f1f5;
+  --teal-line: #b4d4de;
+
+  --terra: #9a4708;
+  --terra-tint: #fef3e2;
+  --terra-line: #f3cf9a;
+
+  --emerald: #2f6b4f;
+  --emerald-tint: #e6f2eb;
+  --emerald-line: #b7d5c4;
+
+  --amber: #9a4708;
+  --amber-fill: #c96a0b;
+  --amber-tint: #fef3e2;
+  --amber-line: #f3cf9a;
+}
+
+/*
+ * Login page only: the cool slate-mist of the first live site, over the same token names. Everything inside
+ * this class inherits it; the student and teacher workspaces keep the :root palette.
+ */
+.login-slate-theme {
   --background: #e9eff6;
   --foreground: #14171a;
   --card: #dce5f0;
@@ -22,6 +78,7 @@
   --popover: #ffffff;
   --popover-foreground: #14171a;
   --primary: #0b5e73;
+  --primary-hover: #084858;
   --primary-foreground: #ffffff;
   --secondary: #dfe7f2;
   --secondary-foreground: #14171a;
@@ -33,22 +90,20 @@
   --border: #c9d5e4;
   --input: #b5c4d8;
   --ring: #0b5e73;
-  --radius: 0.75rem;
 
   --paper: #ebf1f8;
   --paper-2: #dce5f0;
   --paper-sheet: #ffffff;
-  --chalkboard: #14171a;
+  --chalkboard: #121a2b;
   --line-2: #b5c4d8;
   --ink-2: #3a4048;
   --faint: #5a6372;
 
-  /* Semantic tokens mapped across existing utilities */
   --cobalt-ink: #09495a;
   --cobalt-tint: #dff0f5;
   --teal-line: #9ac9d6;
 
-  --terra: #b45309;
+  --terra: #9a4708;
   --terra-tint: #fef3c7;
   --terra-line: #f6cd8b;
 
@@ -56,9 +111,30 @@
   --emerald-tint: #dff0f5;
   --emerald-line: #9ac9d6;
 
-  --amber: #d97706;
+  --amber: #9a4708;
+  --amber-fill: #d97706;
   --amber-tint: #fef3c7;
   --amber-line: #f6cd8b;
+
+  --shadow-card: 0 1px 2px rgb(22 33 58 / 0.06), 0 10px 24px -12px rgb(22 33 58 / 0.16);
+  --shadow-float: 0 16px 38px -12px rgb(22 33 58 / 0.22), 0 2px 6px rgb(22 33 58 / 0.08);
+
+  /* gentle ambient tint: logo sky in the top-left, logo amber in the bottom-right */
+  background-image:
+    radial-gradient(1100px 620px at 8% -8%, rgb(26 147 223 / 0.09), transparent 62%),
+    radial-gradient(900px 560px at 102% 108%, rgb(249 115 22 / 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+/* the strip a phone shows when it overscrolls past the login page */
+body:has(.login-slate-theme) {
+  background-color: #e9eff6;
+}
+/* Subtle 24px math-notebook dots, faded towards the edges. Exists only inside the login page */
+.login-slate-theme .math-dot-grid {
+  background-image: radial-gradient(rgb(148 168 194 / 0.35) 1.15px, transparent 1.15px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
 }
 
 @theme inline {
@@ -69,6 +145,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -77,6 +154,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-line: var(--danger-line);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -98,6 +177,7 @@
   --color-emerald-tint: var(--emerald-tint);
   --color-emerald-line: var(--emerald-line);
   --color-amber: var(--amber);
+  --color-amber-fill: var(--amber-fill);
   --color-amber-tint: var(--amber-tint);
   --color-amber-line: var(--amber-line);
 
@@ -106,13 +186,13 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  --font-display: "Fraunces", "Noto Sans Bengali", "Noto Sans Bengali Variable", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", "Plus Jakarta Sans Variable", "Noto Sans Bengali", "Noto Sans Bengali Variable", "Segoe UI", system-ui, sans-serif;
-  --font-bengali: "Noto Sans Bengali", "Noto Sans Bengali Variable", "Nirmala UI", "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", "JetBrains Mono Variable", "Cascadia Code", Consolas, monospace;
+  --font-display: "Fraunces Variable", "Fraunces", "Noto Sans Bengali Variable", "Noto Sans Bengali", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Noto Sans Bengali Variable", "Noto Sans Bengali", "Segoe UI", system-ui, sans-serif;
+  --font-bengali: "Noto Sans Bengali Variable", "Noto Sans Bengali", "Nirmala UI", "Plus Jakarta Sans Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Bengali Variable", monospace;
 
-  --shadow-card: 0 1px 2px rgb(22 33 58 / 0.06), 0 10px 24px -12px rgb(22 33 58 / 0.16);
-  --shadow-float: 0 16px 38px -12px rgb(22 33 58 / 0.22), 0 2px 6px rgb(22 33 58 / 0.08);
+  --shadow-card: 0 1px 2px rgb(18 26 43 / 0.05), 0 8px 20px -14px rgb(18 26 43 / 0.14);
+  --shadow-float: 0 14px 32px -14px rgb(18 26 43 / 0.2), 0 2px 6px rgb(18 26 43 / 0.06);
 }
 
 @layer base {
@@ -125,18 +205,21 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    /* gentle ambient tint: logo sky in the top-left, logo amber in the bottom-right */
-    background-image:
-      radial-gradient(1100px 620px at 8% -8%, rgb(26 147 223 / 0.09), transparent 62%),
-      radial-gradient(900px 560px at 102% 108%, rgb(249 115 22 / 0.06), transparent 60%);
-    background-attachment: fixed;
     font-size: 15px;
     line-height: 1.55;
     text-rendering: optimizeLegibility;
   }
   :lang(bn) {
     font-family: var(--font-bengali);
-    line-height: 1.72;
+    font-size-adjust: 0.54;
+    line-height: 1.65;
+  }
+  /* figures in codes, dates, streaks and timers keep their columns */
+  .font-mono,
+  time,
+  [role="timer"],
+  number-flow-react {
+    font-variant-numeric: tabular-nums;
   }
   h1,
   h2,
@@ -146,6 +229,11 @@
   }
   p {
     text-wrap: pretty;
+  }
+  /* browsers fade this to about half strength, which fails AA */
+  ::placeholder {
+    color: var(--faint);
+    opacity: 1;
   }
   ::selection {
     background: var(--amber-tint);
@@ -174,18 +262,25 @@
     letter-spacing: 0.11em;
     text-transform: uppercase;
   }
-  /* Subtle radial-faded 24px Swiss math-notebook dot grid */
-  .math-dot-grid {
-    background-image: radial-gradient(rgb(148 168 194 / 0.35) 1.15px, transparent 1.15px);
-    background-size: 24px 24px;
-    -webkit-mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
-    mask-image: radial-gradient(ellipse 88% 82% at 50% 44%, #000 50%, transparent 100%);
+  /* Highlighter stroke under a student's own words when they show a mistake; the text stays AA on it */
+  .mistake-wash {
+    background-image: linear-gradient(transparent 55%, rgb(243 207 154 / 0.5) 55%);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    padding-inline: 0.12em;
   }
-  /* Subtle ruled notebook background for problem workspaces */
+  /* Ruled lines under a student's own writing: one rule per text line, scrolling with the text */
   .notebook-paper {
-    background-color: var(--paper-sheet);
-    background-image: linear-gradient(to bottom, transparent 31px, rgb(201 213 228 / 0.45) 32px);
-    background-size: 100% 32px;
+    line-height: 28px;
+    background-image: linear-gradient(to bottom, transparent 27px, rgb(226 221 211 / 0.8) 27px);
+    background-size: 100% 28px;
+    background-origin: content-box;
+    background-clip: content-box;
+    background-attachment: local;
+  }
+  /* Hairline through a retired trap's title; RetiredTitle animates its width */
+  .retire-line {
+    background: linear-gradient(rgb(47 107 79 / 0.6), rgb(47 107 79 / 0.6)) no-repeat 0 56% / 0% 1.5px;
   }
   /* Tactile hover lift (2px, no tilt) */
   .card-lift {
@@ -197,6 +292,25 @@
   .card-lift:active {
     transform: translateY(0) scale(0.98);
   }
+}
+
+/*
+ * Bengali. Outside the layers on purpose: these must win over utility classes such as tracking-* and
+ * italic, because the script joins its letters and has no true italic. The logo wordmark is left alone.
+ */
+:lang(bn):not(.brand-lockup, .brand-lockup *) {
+  letter-spacing: 0;
+}
+:lang(bn) :is(h1, h2, h3, h4, em, i, .italic),
+.font-editorial:lang(bn) {
+  font-style: normal;
+}
+:lang(bn) :is(h1, h2, h3, h4) {
+  line-height: 1.35;
+}
+.brand-lockup,
+.brand-lockup * {
+  font-size-adjust: none;
 }
 
 /* Accessible skip link: reaches focus first, visible immediately when tabbed */
@@ -216,7 +330,7 @@
 }
 .skip-link:focus-visible {
   top: 14px;
-  outline: 3px solid var(--primary);
+  outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -243,9 +357,6 @@
   font-weight: 700;
   letter-spacing: -0.02em;
 }
-.worksheet:lang(bn) {
-  line-height: 1.8;
-}
 .ws-blank {
   border-bottom: 1px solid var(--faint);
   height: 30px;
@@ -266,8 +377,9 @@
 
 /* PRINT — body.print-worksheet prints ONLY #worksheetCard; answer key on a fresh page */
 @media print {
-  /* the floating Ask অঙ্ক AI chat never prints (it is fixed, so it would repeat on every page) */
-  .ask-chatbot {
+  /* fixed elements would repeat on every page */
+  .ask-chatbot,
+  .skip-link {
     display: none !important;
   }
   body {
@@ -282,6 +394,15 @@
   body.print-worksheet [data-sonner-toaster] {
     display: none !important;
   }
+  body.print-worksheet .prep-grid {
+    display: block !important;
+  }
+  body.print-worksheet main,
+  body.print-worksheet .bg-background {
+    background: #fff !important;
+    padding: 0 !important;
+  }
+  body.print-worksheet .class-prep,
   body.print-worksheet #worksheetCard,
   body.print-worksheet #worksheetCard .worksheet {
     border: 0 !important;
@@ -293,6 +414,7 @@
   }
   body.print-worksheet .worksheet-stage {
     background: none !important;
+    border: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 0 !important;
