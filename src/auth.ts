@@ -6,11 +6,13 @@
  * from the verified cookie, never from req.body / req.query, and survive full server restarts.
  *
  * Scope rules (V2):
- *  - a student cookie carries their own exam (STUDENT_PROFILES[uid].examId) and never a subject;
- *  - a teacher cookie is locked to exactly one (exam, subject) pair of EXAM_SUBJECTS.
+ *  - a student cookie carries their own exam (from their demo profile or account) and never a subject;
+ *  - a teacher cookie is locked to exactly one (exam, subject) pair of EXAM_SUBJECTS; for a registered
+ *    teacher that is always the pair stored with their account.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { AccountError, getAccounts, registeredTeacherScope, studentProfileOf } from "./accounts.js";
 import {
   EXAM_META,
   STUDENT_PROFILES,
@@ -62,10 +64,19 @@ export const DISPLAY_NAMES: Readonly<Record<string, string>> = Object.freeze({
   ...Object.fromEntries(Object.values(TEACHER_PROFILES).map((t) => [t.id, t.name])),
 });
 
+/**
+ * Role of an allowlisted demo user. This is what the password-free POST /login trusts, so registered
+ * accounts must never be added here: anyone who saw their id could then sign in without a password.
+ */
 export function roleFor(userId: string): Role | null {
   if ((STUDENT_IDS as readonly string[]).includes(userId)) return "student";
   if ((TEACHER_IDS as readonly string[]).includes(userId)) return "teacher";
   return null;
+}
+
+/** Role a signed cookie may carry: a demo user's, or that of a registered account that still exists. */
+function sessionRoleFor(userId: string): Role | null {
+  return roleFor(userId) ?? (studentProfileOf(userId) ? "student" : registeredTeacherScope(userId) ? "teacher" : null);
 }
 
 export const COOKIE_NAME = "shikkhok_session";
@@ -103,12 +114,13 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /** The exam a student is enrolled in (their cookie's exam, else their profile). */
 export function studentExamOf(uid: string): ExamId | undefined {
-  return STUDENT_PROFILES[uid]?.examId;
+  return studentProfileOf(uid)?.examId;
 }
 
 /**
  * Signs a session. Students are bound to their own exam (default: their profile's exam);
- * teachers to one (exam, subject) pair (default: DEFAULT_TEACHER_SCOPE when both are omitted).
+ * teachers to one (exam, subject) pair (default when both are omitted: a registered teacher's own pair,
+ * else DEFAULT_TEACHER_SCOPE).
  * Throws on anything that would not verify.
  */
 export function signSession(
@@ -116,7 +128,7 @@ export function signSession(
   opts: { exam?: ExamId; subject?: SubjectId; now?: number; ttlSeconds?: number } = {}
 ): string {
   const normalized = userId.trim().toLowerCase();
-  const role = roleFor(normalized);
+  const role = sessionRoleFor(normalized);
   if (!role) throw new Error("[auth] refusing to sign session for non-allowlisted user");
   let exam = opts.exam;
   let subject = opts.subject;
@@ -124,7 +136,7 @@ export function signSession(
     if (subject !== undefined) throw new Error("[auth] a student session never carries a subject");
     exam ??= studentExamOf(normalized);
   } else if (exam === undefined && subject === undefined) {
-    ({ exam, subject } = DEFAULT_TEACHER_SCOPE);
+    ({ exam, subject } = registeredTeacherScope(normalized) ?? DEFAULT_TEACHER_SCOPE);
   }
   const iat = opts.now ?? nowSeconds();
   const claims: SessionClaims = {
@@ -171,7 +183,7 @@ export function verifySession(
   const now = opts.now ?? nowSeconds();
   if (claims.exp <= now) return null;
   if (claims.iat > now + CLOCK_SKEW_SECONDS) return null;
-  if (roleFor(claims.uid) !== claims.role) return null;
+  if (sessionRoleFor(claims.uid) !== claims.role) return null;
   if (!scopeAllowed(claims)) return null;
   return claims;
 }
@@ -182,7 +194,9 @@ function scopeAllowed(c: SessionClaims): boolean {
     // never a subject; an exam, when present, must be the student's own
     return c.subject === undefined && (c.exam === undefined || c.exam === studentExamOf(c.uid));
   }
-  // teachers are always locked to exactly one valid (exam, subject) pair
+  // teachers are always locked to exactly one valid (exam, subject) pair; a registered teacher only to their own
+  const own = registeredTeacherScope(c.uid);
+  if (own && (c.exam !== own.exam || c.subject !== own.subject)) return false;
   return c.exam !== undefined && c.subject !== undefined && examHasSubject(c.exam, c.subject);
 }
 
@@ -298,11 +312,13 @@ function teacherLoginScope(exam: unknown, subject: unknown, given: (v: unknown) 
 
 function meBody({ uid, role, exam, subject, exp }: SessionClaims) {
   const effectiveExam = exam ?? (role === "student" ? studentExamOf(uid) : undefined);
+  const account = getAccounts().get(uid);
   return {
     authenticated: true,
     userId: uid,
     role,
-    displayName: DISPLAY_NAMES[uid] ?? uid,
+    displayName: DISPLAY_NAMES[uid] ?? account?.name ?? uid,
+    ...(account ? { language: account.language } : {}),
     exam: effectiveExam ?? null,
     subject: subject ?? null,
     examLabel: effectiveExam ? EXAM_META[effectiveExam].shortEn : null,
@@ -311,7 +327,8 @@ function meBody({ uid, role, exam, subject, exp }: SessionClaims) {
   };
 }
 
-export function authRouter(): Router {
+/** `onRegister` prepares the new student's empty learning record. */
+export function authRouter(opts: { onRegister?: (uid: string) => Promise<void> } = {}): Router {
   const r = Router();
   r.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -335,6 +352,36 @@ export function authRouter(): Router {
     const token = signSession(userId, scope);
     res.setHeader("Set-Cookie", sessionCookie(token));
     res.json(meBody(verifySession(token)!));
+  });
+
+  /** The same signed cookie as the demo login, for an account that has just proved its password. */
+  const startSession = (res: Response, uid: string, status: number) => {
+    const token = signSession(uid);
+    res.setHeader("Set-Cookie", sessionCookie(token));
+    res.status(status).json({ user: meBody(verifySession(token)!) });
+  };
+  const sendAccountError = (res: Response, err: unknown) => {
+    if (!(err instanceof AccountError)) throw err;
+    res.status(err.status).json({ error: err.code, message: err.message });
+  };
+
+  r.post("/register", async (req, res) => {
+    try {
+      const { uid, role } = await getAccounts().register((req.body ?? {}) as Record<string, unknown>);
+      if (role === "student") await opts.onRegister?.(uid); // a teacher has no learning record
+      startSession(res, uid, 201);
+    } catch (err) {
+      sendAccountError(res, err);
+    }
+  });
+
+  r.post("/password-login", async (req, res) => {
+    const body = (req.body ?? {}) as { email?: unknown; password?: unknown };
+    try {
+      startSession(res, (await getAccounts().authenticate(body.email, body.password)).uid, 200);
+    } catch (err) {
+      sendAccountError(res, err);
+    }
   });
 
   r.post("/logout", (_req, res) => {

@@ -836,6 +836,54 @@ await test("9. clean teacher text: counts, rule labels, syllabus isolation, no b
   await store.stop();
 });
 
+// ---------------------------------------------------------------------------
+await test("10. addresses: the web app opens on its own paths, unknown /api routes stay JSON 404, a URL never grants access", async () => {
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  const server = createApp(store).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const home = await (await fetch(`${base}/`)).text();
+    assert.match(home, /<div id="root"><\/div>/);
+    for (const path of ["/login", "/student", "/student/madhyamik/mathematics", "/teacher", "/teacher/wbjee/physics", "/teacher/neet/biology?x=1"]) {
+      const r = await fetch(`${base}${path}`);
+      assert.equal(r.status, 200, path);
+      assert.match(r.headers.get("content-type") ?? "", /^text\/html/, path);
+      assert.equal(await r.text(), home, `${path} is the same page, with nothing about the user in it`);
+    }
+
+    for (const [path, method] of [["/api/does-not-exist", "GET"], ["/api", "GET"], ["/api/student/madhyamik/mathematics", "GET"], ["/api/does-not-exist", "POST"]] as const) {
+      const r = await fetch(`${base}${path}`, { method });
+      assert.equal(r.status, 404, path);
+      assert.deepEqual(await r.json(), { error: "not_found" });
+    }
+    // a missing file is a 404, not the page under a wrong name; real files are still served
+    for (const path of ["/assets/missing.js", "/students", "/nope"]) assert.equal((await fetch(`${base}${path}`)).status, 404, path);
+    assert.match((await fetch(`${base}/favicon-32.png`)).headers.get("content-type") ?? "", /^image\/png/);
+
+    // the cookie decides, whatever page the request says it comes from
+    const referer = `${base}/teacher/wbjee/physics`;
+    assert.equal((await fetch(`${base}/api/teacher/batch`, { headers: { referer } })).status, 401);
+    const login = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: "arjun" }) });
+    const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0]!;
+    assert.equal((await fetch(`${base}/api/teacher/batch`, { headers: { cookie, referer } })).status, 403);
+  } finally {
+    server.close();
+    await store.stop();
+  }
+
+  // the browser side of the same addresses
+  const routesFile = "../web/src/lib/routes.ts";
+  const routes = await import(routesFile);
+  const student = { role: "student", exam: "madhyamik", subject: null } as const;
+  assert.equal(routes.pathForUser(student, "physical_science"), "/student/madhyamik/physical_science");
+  assert.equal(routes.pathForUser(student, null), "/student/madhyamik");
+  assert.equal(routes.pathForUser({ ...student, exam: null }, "mathematics"), "/student");
+  assert.equal(routes.pathForUser({ role: "teacher", exam: "wbjee", subject: "physics" }, "chemistry"), "/teacher/wbjee/physics", "a teacher's subject is the locked one");
+  assert.deepEqual(routes.parseRoute("/student/Madhyamik/mathematics/"), { kind: "student", exam: "madhyamik", subject: "mathematics" });
+  assert.deepEqual(["/", "/login", "/teacher", "/students/x", "/%zz"].map((p) => routes.parseRoute(p).kind), ["home", "login", "teacher", "home", "home"]);
+});
+
 rmSync(tmpRoot, { recursive: true, force: true });
 console.log(failed ? `\n${failed} test(s) failed` : "\nAll teacher tests passed");
 process.exit(failed ? 1 : 0);

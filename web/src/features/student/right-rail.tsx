@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Empty, ItemCard, StudentQuote, Tag } from "@/components/bits";
 import { MasteryPips, RetiredTitle } from "@/components/mastery-pips";
+import { RetentionMeter } from "@/components/retention-meter";
 import { TiltCard } from "@/components/tilt-card";
 import {
   AlertDialog,
@@ -192,6 +193,7 @@ export function ActiveMemoryDrawer({
                               ? fill(t("railMasteredOn"), { date: m.masteredDate || m.lastUpdatedDate })
                               : fill(t("railSeen"), { date: m.firstSeenDate, n: m.wrongCount })}
                           </span>
+                          {m.retention && <RetentionMeter retention={m.retention} />}
                           {m.lastReasoning && <StudentQuote text={m.lastReasoning} mistake={!mastered} className="text-xs text-ink-2" />}
                           {(m.confidentBlindSpots > 0 || m.fragileSolves > 0) && (
                             <div className="flex flex-wrap gap-1" data-testid="confidence-chips">

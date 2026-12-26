@@ -7,7 +7,8 @@ import { VoiceMicButton, joinSpoken } from "@/components/voice-mic-button";
 import { Button } from "@/components/ui/button";
 import { postJson } from "@/lib/api";
 import { subjectName } from "@/lib/curriculum";
-import { errorMessage } from "@/lib/helpers";
+import { errorMessage, localDigits } from "@/lib/helpers";
+import { fill } from "@/lib/humanize";
 import type { I18nKey } from "@/lib/i18n";
 import type { Confidence, Lang, MiniMock, MiniMockItemResult, MiniMockQuestion, MiniMockResult, MockSelectionReason, SubjectId } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -101,6 +102,22 @@ export function MiniMockPanel({
       requestId.current++; // a late answer for an old subject must not replace the new set
     };
   }, [load]);
+
+  // A new session date changes what is fading. An untouched set is rebuilt for it; answers are never thrown away.
+  const untouched = mock !== null && !result && Object.keys(drafts).length === 0;
+  const rebuildFor = useRef(() => {});
+  rebuildFor.current = () => {
+    if (!untouched || !mock.memoryEnabled) return;
+    const unused = new Set(mock.questions.map((q) => q.questionId));
+    shown.current = shown.current.filter((id) => !unused.has(id)); // never worked on, so they may come back
+    void load();
+  };
+  const builtFor = useRef(sessionDate);
+  useEffect(() => {
+    if (builtFor.current === sessionDate) return;
+    builtFor.current = sessionDate;
+    rebuildFor.current();
+  }, [sessionDate]);
 
   const ticking = active && !paused && !loading && !submitting && Boolean(mock) && !result;
   useEffect(() => {
@@ -290,7 +307,11 @@ function QuestionCard({
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="tnum font-mono text-xs font-bold text-muted-foreground">{n}.</span>
-        <Tag tone={reason.tone}>{t(reason.label)}</Tag>
+        {q.retentionPercent !== undefined ? (
+          <Tag tone={q.retentionPercent < 40 ? "err" : "active"}>{fill(t("mockNeedsRefresh"), { n: localDigits(q.retentionPercent, lang) })}</Tag>
+        ) : (
+          <Tag tone={reason.tone}>{t(reason.label)}</Tag>
+        )}
         <span className="min-w-0 text-[0.7rem] font-medium text-muted-foreground [overflow-wrap:anywhere]">
           {subjectName(bootstrap, q.subjectId, lang)} · {pick(lang, q.topic, q.topicBn)} · {q.examSourceBadge}
         </span>

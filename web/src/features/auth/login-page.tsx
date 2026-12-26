@@ -1,10 +1,11 @@
-import { ArrowRight, ChevronDown, GraduationCap, Loader2, Search, ShieldCheck, UserCheck } from "lucide-react";
+import { ArrowRight, ChevronDown, GraduationCap, Loader2, LogIn, Search, ShieldCheck, UserCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorBanner } from "@/components/bits";
 import { BrandLockup } from "@/components/brand";
 import { Field, TextInput } from "@/components/field-controls";
+import { RouteLink } from "@/components/route-link";
 
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
@@ -212,7 +213,15 @@ export function LoginPage() {
       <header className="relative z-10 shrink-0 border-b border-border bg-background/92 backdrop-blur-[6px]">
         <div className="mx-auto flex h-14 w-full max-w-[1680px] px-4 sm:px-8 lg:px-12 items-center justify-between gap-3">
           <BrandLockup size="lg" />
-          <ProcessStrip />
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <ProcessStrip />
+            <Button asChild variant="outline" className="min-h-9 border-primary/45 px-3.5 text-[0.84rem] text-primary hover:border-primary active:scale-100">
+              <RouteLink href="/login" data-testid="nav-sign-in">
+                <LogIn className="size-4" aria-hidden="true" />
+                {t("navSignIn")}
+              </RouteLink>
+            </Button>
+          </div>
         </div>
       </header>
 
@@ -601,14 +610,14 @@ const PROCESS_STEPS = [
   { n: "03", key: "loginStepRetire", tone: "text-emerald" },
 ] as const;
 
-/** The whole loop in one quiet line: save, recall, retire. Hidden on phones. */
+/** The whole loop in one quiet line: save, recall, retire. Desktop header only. */
 function ProcessStrip() {
   const { t } = useApp();
   return (
     <ol
       aria-label={t("loginStepsLabel")}
       data-testid="process-strip"
-      className="hidden items-center gap-2.5 rounded-full border border-border bg-white px-4 py-1.5 text-xs font-medium whitespace-nowrap text-ink-2 md:flex"
+      className="hidden items-center gap-2.5 rounded-full border border-border bg-white px-4 py-1.5 text-xs font-medium whitespace-nowrap text-ink-2 lg:flex"
     >
       {PROCESS_STEPS.map((step, i) => (
         <li key={step.n} className="flex items-center gap-2.5">
@@ -628,7 +637,7 @@ function StepLabel({ children, className }: { children: React.ReactNode; classNa
 }
 
 /** Single-select exam pills (Madhyamik · HS Science · WBJEE · NEET). */
-function ExamPills({
+export function ExamPills({
   value,
   onChange,
   disabled,

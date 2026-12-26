@@ -28,6 +28,7 @@ import {
   MemoryUnavailableError,
   add_batch_file,
   correct_single_memory,
+  getMemoryHistory,
   get_geniffy_status,
   is_geniffy_configured,
   query_student_memory,
@@ -105,6 +106,7 @@ export interface MemoryRouteOps {
   correctSingle: typeof correct_single_memory;
   inspect: typeof what_do_you_remember;
   query: typeof query_student_memory;
+  history: typeof getMemoryHistory;
 }
 
 export interface AppOptions {
@@ -183,7 +185,7 @@ function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
   });
 
   r.get("/inspect", requireStudent, async (req, res) => {
-    res.json(await getStudentMemoryInspection(req.auth!.uid, store, { inspect: ops.inspect }));
+    res.json(await getStudentMemoryInspection(req.auth!.uid, store, { inspect: ops.inspect, sessionDate: optStr(req.query.date) }));
   });
 
   // Ask the caller's own space a question (student_<cookie uid>, never a body id). Read-only.
@@ -197,6 +199,22 @@ function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
     const studentId = req.auth!.uid;
     // query_student_memory caps the question at 400 characters
     res.json(await ops.query(studentId, question, localTrackerNote(store, studentId)));
+  });
+
+  // The versions Geniffy links to ONE memory in the caller's own space (never a body / query id). Read-only.
+  r.get("/:id/history", requireStudent, async (req, res) => {
+    const raw = String(req.params.id);
+    const memoryId = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    if (!Number.isSafeInteger(memoryId) || memoryId <= 0) {
+      res.status(400).json({ error: "memoryId_must_be_positive_integer" });
+      return;
+    }
+    const found = await ops.history(req.auth!.uid, memoryId); // 503 without a Geniffy key
+    if (!found) {
+      res.status(404).json({ error: "memory_not_found" });
+      return;
+    }
+    res.json({ ...found, geniffyStatus: get_geniffy_status() });
   });
 
   // Correct / retire ONE memory in the caller's own space (student_<cookie uid>, never a body id).
@@ -214,7 +232,7 @@ function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
     }
     const studentId = req.auth!.uid;
     const result = await ops.correctSingle(studentId, memoryId, correctionText);
-    const inspection = await getStudentMemoryInspection(studentId, store, { inspect: ops.inspect });
+    const inspection = await getStudentMemoryInspection(studentId, store, { inspect: ops.inspect, sessionDate: optStr(req.query.date) });
     res.status(result.corrected ? 200 : result.missing ? 404 : 502).json({ result, inspection });
   });
 
@@ -278,6 +296,7 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
     correctSingle: options.memoryOps?.correctSingle ?? correct_single_memory,
     inspect: options.memoryOps?.inspect ?? what_do_you_remember,
     query: options.memoryOps?.query ?? query_student_memory,
+    history: options.memoryOps?.history ?? getMemoryHistory,
   };
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -296,7 +315,10 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
     });
   });
 
-  app.use("/api/auth", authRouter());
+  app.use(
+    "/api/auth",
+    authRouter({ onRegister: (uid) => store.seedStudentIfEmpty({ id: uid, attempts: [], misconceptions: {} }) })
+  );
   app.use("/api/memory", memoryRouter(store, memoryOps));
 
   app.get("/api/bootstrap", (_req, res) => {
@@ -585,7 +607,18 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
     res.json({ students: await resetDemoCohort(store) });
   });
 
-  app.use(express.static(path.resolve(process.cwd(), "public")));
+  // an unknown API route answers in JSON, whatever the method, and never with the web page
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "not_found" });
+  });
+
+  const publicDir = path.resolve(process.cwd(), "public");
+  app.use(express.static(publicDir));
+  // The web app's own addresses (web/src/lib/routes.ts), so opening or refreshing one works. They all get the
+  // same public page: what it may show is decided by the cookie on every /api call, never by the address.
+  app.get(["/login", "/student{/*rest}", "/teacher{/*rest}"], (_req, res) => {
+    res.sendFile("index.html", { root: publicDir });
+  });
   app.use(errorHandler);
   return app;
 }

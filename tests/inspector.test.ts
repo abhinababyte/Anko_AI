@@ -559,6 +559,153 @@ await test("6. POST /api/memory/query: 401 / 403 / 400, only the cookie's space,
   }
 });
 
+// ---------------------------------------------------------------------------
+await test("7. clashes: both status names recognised, floated to the top of activeMemories, counted", async () => {
+  for (const status of ["clash", "conflicted"]) assert.equal(memory.isClashMemory({ status }), true, status);
+  for (const status of ["", "current", "corroborated", "struck", "superseded", "ended"]) assert.equal(memory.isClashMemory({ status }), false, status);
+
+  // the clashes are the oldest entries, so only the clash sort can put them first
+  const listed = [
+    mem(1, "current", "Newest", "2026-12-20T04:30:00Z"),
+    mem(2, "clash", "Older clash", "2026-12-08T04:30:00Z"),
+    mem(3, "current", "Middle", "2026-12-15T04:30:00Z"),
+  ];
+  const exported = [
+    { id: 2, text: "Older clash", status: "conflicted", said_at: "2026-12-08T04:30:00Z", quote: "checked on 9 Dec" },
+    { id: 4, text: "Newer clash", status: "conflicted", said_at: "2026-12-10T04:30:00Z" },
+    { id: 5, text: "Retired", status: "struck", said_at: "2026-12-21T04:30:00Z" },
+  ];
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  const spaces = new Map([["rohan", { memories: listed, exported: exported as unknown[], sources: [] as SourceRecord[] }]]);
+  const insp = await tutor.getStudentMemoryInspection("rohan", store, { inspect: fakeInspect(spaces) });
+  assert.deepEqual(insp.activeMemories.map((m) => [m.id, m.clash]), [[4, true], [2, true], [1, false], [3, false]], "clashes first, each group newest first");
+  assert.equal(insp.clashCount, 2);
+  assert.deepEqual(insp.retiredMemories.map((m) => [m.id, m.clash]), [[5, false]]);
+  assert.equal((await tutor.getStudentMemoryInspection("arjun", store, { inspect: fakeInspect(spaces) })).clashCount, 0);
+  await store.stop();
+});
+
+// ---------------------------------------------------------------------------
+await test("8. GET /api/memory/:id/history: 401 / 403 / 400 / 404 / 503, only the cookie's space, real version statuses", async () => {
+  const REAL_STATE = "data/cohort_state.json";
+  const realState = existsSync(REAL_STATE) ? readFileSync(REAL_STATE, "utf8") : null;
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  await tutor.resetDemoCohort(store);
+  const stateBefore = JSON.stringify(store.getStudent("ananya"));
+  const server = createApp(store).listen(0); // real memory ops: the SDK runs, only the network is faked
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const realFetch = globalThis.fetch;
+  const sent: Array<{ method: string; path: string; space: string | null }> = [];
+  const get = (cookie: string, id: string) => fetch(`${base}/api/memory/${id}/history?studentId=priya`, { headers: cookie ? { cookie } : {} });
+  try {
+    const ananya = await login(base, "ananya");
+    const teacher = await login(base, "teacher");
+
+    // without a key: 503, and no remote call is counted
+    const callsOffline = memory.get_geniffy_status().calls;
+    assert.equal((await get(ananya, "12")).status, 503);
+    assert.equal(memory.get_geniffy_status().calls, callsOffline);
+
+    process.env.GENIFFY_API_KEY = "gnf-test-SECRET-history"; // ananya + a new key: no client cached by test 6, so the fetch below is used
+    // the shape the live API returns: the memory is part of its own history, and `current` marks the one asked for
+    const version = (id: number, status: string, current: boolean) => ({
+      id, text: `version ${id}`, kind: "detail", status, said_at: `2026-12-${id}T04:30:00Z`, source: { id: `src_${id}`, kind: "note", title: "t", labels: {} }, current,
+    });
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.hostname === "127.0.0.1") return realFetch(input, init);
+      sent.push({ method: init?.method ?? "GET", path: url.pathname, space: new Headers(init?.headers).get("x-geniffy-space") });
+      await new Promise((r) => setTimeout(r, 20));
+      if (url.pathname !== "/v1/memories/12") return Response.json({ error: { code: "not_found", message: "No such memory" } }, { status: 404 });
+      return Response.json({ memory: { ...version(12, "clash", true), quote: "my own words" }, history: [version(10, "struck", false), version(12, "clash", true), version(14, "corroborated", false)] });
+    }) as typeof fetch;
+
+    // rejected requests never reach Geniffy
+    assert.equal((await get("", "12")).status, 401);
+    assert.equal((await get(teacher, "12")).status, 403);
+    for (const id of ["abc", "-1", "0", "1.5", "1e3", "99999999999999999999"]) {
+      const r = await get(ananya, id);
+      assert.equal(r.status, 400, id);
+      assert.deepEqual(await r.json(), { error: "memoryId_must_be_positive_integer" });
+    }
+    assert.equal(sent.length, 0);
+
+    const callsBefore = memory.get_geniffy_status().calls;
+    const res = await get(ananya, "12");
+    assert.equal(res.status, 200);
+    const out = (await res.json()) as any;
+    assert.deepEqual(sent, [{ method: "GET", path: "/v1/memories/12", space: "student_ananya" }], "one read, in ananya's own space, whatever the query says");
+    assert.deepEqual(Object.keys(out).sort(), ["geniffyStatus", "history", "latencyMs", "memory"]);
+    assert.deepEqual(
+      [out.memory.id, out.memory.status, out.memory.clash, out.memory.quote, out.memory.saidAt, out.memory.sourceId],
+      [12, "clash", true, "my own words", "2026-12-12T04:30:00Z", "src_12"]
+    );
+    // whether a version still holds comes from its status, never from the API's `current` flag
+    assert.deepEqual(out.history.map((v: any) => [v.id, v.status, v.active, v.clash]), [[10, "struck", false, false], [12, "clash", true, true], [14, "corroborated", true, false]]);
+    assert.ok(Number.isInteger(out.latencyMs) && out.latencyMs >= 15, `measured, not invented: ${out.latencyMs}`);
+    assert.deepEqual([out.geniffyStatus.calls, out.geniffyStatus.lastOp], [callsBefore + 1, "memories.get"]);
+    assert.doesNotMatch(JSON.stringify(out), /SECRET/);
+
+    // an id this space doesn't have
+    const missing = await get(ananya, "77");
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { error: "memory_not_found" });
+
+    // a call still running when the key is removed must not log it either
+    process.env.GENIFFY_API_KEY = "";
+    assert.equal(memory.redactSecrets("refused for key gnf-test-SECRET-history"), "refused for key [redacted]");
+    process.env.GENIFFY_API_KEY = "gnf-test-SECRET-history";
+
+    await assert.rejects(memory.getMemoryHistory(memory.BATCH_SPACE_ID, 12), /invalid user id/, "the batch space can't be read this way");
+    assert.equal(JSON.stringify(store.getStudent("ananya")), stateBefore, "reading history never changes the local tracker");
+    assert.equal(existsSync(REAL_STATE) ? readFileSync(REAL_STATE, "utf8") : null, realState, "the repo's own cohort_state.json is not used");
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.GENIFFY_API_KEY = "";
+    server.close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+await test("9. inspect + correct with ?date=: retention of mastered traps is computed for that day, bad dates fall back to today", async () => {
+  const store = new CohortStore({ file: stateFile() });
+  await store.load();
+  await tutor.resetDemoCohort(store);
+  const correctSingle = (async (_u: string, id: number) => ({ id, corrected: true, missing: false, failed: null })) as typeof memory.correct_single_memory;
+  const server = createApp(store, { memoryOps: { correctSingle, inspect: fakeInspect(new Map()) } }).listen(0);
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    const cookie = await login(base, "rohan");
+    const masteredOn = tutor.istDate(store.getStudent("rohan")!.misconceptions.bracket_expansion_power!.masteredAt!);
+    const plus = (n: number) => new Date(Date.parse(`${masteredOn}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const inspect = async (date?: string) => (await (await fetch(`${base}/api/memory/inspect${date === undefined ? "" : `?date=${date}`}`, { headers: { cookie } })).json()) as any;
+
+    const soon = (await inspect(masteredOn)).localMisconceptions;
+    assert.deepEqual(soon.mastered.map((m: any) => m.retention), [{ score: 1, percent: 100, tier: "strong", stabilityDays: 21, daysElapsed: 0, fragile: false }]);
+    assert.ok(soon.active.every((m: any) => !("retention" in m)));
+    const later = (await inspect(plus(14))).localMisconceptions.mastered[0].retention;
+    assert.deepEqual([later.percent, later.tier, later.daysElapsed], [51, "fading", 14]);
+
+    const today = (await inspect()).localMisconceptions.mastered;
+    assert.deepEqual((await inspect("soon")).localMisconceptions.mastered, today);
+    assert.ok("retention" in today[0]);
+
+    // the inspection that comes back with a correction is for the same day, so the meters don't jump
+    const r = await fetch(`${base}/api/memory/correct?date=${plus(14)}`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ memoryId: 7, correctionText: "x" }),
+    });
+    assert.equal(((await r.json()) as any).inspection.localMisconceptions.mastered[0].retention.percent, 51);
+  } finally {
+    server.close();
+    await store.stop();
+  }
+});
+
 rmSync(tmpRoot, { recursive: true, force: true });
 console.log(failed ? `\n${failed} test(s) failed` : "\nAll Part 4A tests passed");
 process.exit(failed ? 1 : 0);

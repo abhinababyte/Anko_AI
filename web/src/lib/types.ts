@@ -191,6 +191,19 @@ export interface Me {
   examLabel?: string | null;
   subjectLabel?: string | null;
   expiresAt?: string;
+  /** registered accounts only: the language they chose */
+  language?: Lang;
+}
+
+export interface NewAccount {
+  role: Role;
+  name: string;
+  email: string;
+  password: string;
+  exam: ExamId;
+  /** teachers only: the one subject the account is locked to */
+  subject?: SubjectId;
+  language: Lang;
 }
 
 export interface SubjectTrapCount {
@@ -231,6 +244,17 @@ export interface JourneyEvent {
   sourceId?: string;
 }
 
+/** The app's own recall estimate for a mastered trap on the session date (src/retention.ts). */
+export interface RetentionInfo {
+  score: number;
+  percent: number;
+  tier: "strong" | "fading" | "at_risk";
+  stabilityDays: number;
+  /** whole days since the trap was last solved correctly */
+  daysElapsed: number;
+  fragile: boolean;
+}
+
 export interface UiMisconception extends ConfidenceStats {
   misconceptionId: string;
   examId?: ExamId | null;
@@ -244,6 +268,8 @@ export interface UiMisconception extends ConfidenceStats {
   firstSeenDate: string;
   lastUpdatedDate: string;
   masteredDate?: string;
+  /** mastered traps only */
+  retention?: RetentionInfo;
 }
 
 export interface UiAttempt {
@@ -346,6 +372,10 @@ export interface MiniMockQuestion {
   subjectId: SubjectId;
   chapterId: string;
   selectionReason: MockSelectionReason;
+  /** memory on only */
+  reviewReason?: "blind_spot" | "active_trap" | "fading_memory" | "retired_check" | "new";
+  /** fading_memory only */
+  retentionPercent?: number;
 }
 
 export interface MiniMock {
@@ -561,12 +591,30 @@ export interface InspectedMemory {
   saidAt: string | null;
   sourceId: string | null;
   quote: string | null;
+  /** Geniffy holds a contradicting memory */
+  clash: boolean;
+}
+
+/** One version from GET /api/memory/:id/history. */
+export interface MemoryVersion extends InspectedMemory {
+  /** still believed by Geniffy; false for struck, superseded and ended versions */
+  active: boolean;
+}
+
+export interface MemoryHistoryResponse {
+  memory: MemoryVersion;
+  /** as Geniffy returns it, oldest first; it usually includes `memory` itself */
+  history: MemoryVersion[];
+  latencyMs: number;
+  geniffyStatus: GeniffyStatus;
 }
 
 export interface Inspection {
   student: { id: string; name: string; space: string };
   geniffy: { configured: boolean; contextText: string; sources: SourceRecord[]; exportError?: string | null };
+  /** clashes first, then newest first */
   activeMemories: InspectedMemory[];
+  clashCount: number;
   retiredMemories: InspectedMemory[];
   localMisconceptions: { active: UiMisconception[]; mastered: UiMisconception[] };
   /** oldest first */

@@ -3,5 +3,6 @@ dist/
 .env
 .env.local
 data/cohort_state.json
+data/users.json
 *.log
 .DS_Store

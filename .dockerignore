@@ -4,6 +4,7 @@ web/node_modules
 .env
 .env.*
 data/cohort_state.json
+data/users.json
 Questions & Syllabus
 ANKO_AI_V2_PLAN.md
 IDEATION_AND_PLAN.md

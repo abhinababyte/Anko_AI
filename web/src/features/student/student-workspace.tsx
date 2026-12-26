@@ -149,6 +149,17 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
   // both sheets stay mounted, so a mic left on would keep typing into the hidden one
   useEffect(() => stopVoiceInput(), [mode]);
 
+  // Back / Forward can switch the subject too: work typed for the old one goes, as with the sidebar
+  const shownSubject = useRef(subjectId);
+  useEffect(() => {
+    const before = shownSubject.current;
+    shownSubject.current = subjectId;
+    if (!before || before === subjectId) return;
+    setFeedback(null);
+    setAnswer("");
+    setReasoning("");
+  }, [subjectId]);
+
   // a self-rating belongs to one question only
   useEffect(() => {
     setConfidence(null);
@@ -323,6 +334,9 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
     if (!q) return;
     const submittedAnswer = answer.trim();
     const submittedReasoning = reasoning.trim();
+    const submittedSubject = subjectRef.current;
+    /** Back was pressed meanwhile: the answer is saved, but its feedback belongs to a sheet no longer open */
+    const movedOn = () => subjectRef.current !== submittedSubject;
     setSubmitting(true);
     try {
       const res = await postJson<AttemptResult>("/api/tutor/attempt", {
@@ -340,7 +354,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
         notes.push(fill(t(how[res.diagnosis.source]), { word: res.diagnosis.matchedKeyword ?? "" }));
       }
       notes.push(res.saved ? t("saveOn") : t("saveOff"));
-      setFeedback({
+      if (!movedOn()) setFeedback({
         ok: res.attempt.correct,
         submittedAnswer,
         text: res.feedback,
@@ -369,7 +383,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
       setLedgerKey((k) => k + 1);
       await Promise.all([openSession(), app.reloadBootstrap()]);
     } catch (err) {
-      setFeedback({ ok: false, failed: true, submittedAnswer, text: errorMessage(err), notes: [] });
+      if (!movedOn()) setFeedback({ ok: false, failed: true, submittedAnswer, text: errorMessage(err), notes: [] });
     } finally {
       setSubmitting(false);
     }

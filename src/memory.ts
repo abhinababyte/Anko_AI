@@ -104,8 +104,10 @@ export function get_geniffy_status() {
 /** Removes configured API keys, bearer tokens and key-like query params from a message. */
 export function redactSecrets(text: string): string {
   let out = String(text ?? "");
-  for (const name of ["GENIFFY_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "SESSION_SECRET"]) {
-    const v = process.env[name]?.trim();
+  const names = ["GENIFFY_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "SESSION_SECRET"];
+  // plus the key the client was built with: a slow call can still fail after the variable has changed
+  for (const secret of [...names.map((name) => process.env[name]), cachedApiKey]) {
+    const v = secret?.trim();
     if (v && v.length >= 6) out = out.split(v).join("[redacted]");
   }
   return out
@@ -311,6 +313,9 @@ function normalizeMemory(raw: unknown): MemoryRecord {
  */
 const ACTIVE_STATUSES = new Set(["", "current", "clash", "conflicted", "corroborated"]);
 export const isActiveMemory = (m: MemoryRecord) => ACTIVE_STATUSES.has(m.status);
+
+/** Geniffy found another memory that contradicts this one ("clash" from list() / get(), "conflicted" from export()). */
+export const isClashMemory = (m: Pick<MemoryRecord, "status">) => m.status === "clash" || m.status === "conflicted";
 
 /**
  * Neutralize anything that could open/close a <memory> block (case/whitespace insensitive)
@@ -579,17 +584,19 @@ export async function correct_misconception_memories(
 export interface InspectedMemory extends MemoryRecord {
   /** the sentence the memory was learned from, when export() provides it */
   quote: string | null;
+  /** Geniffy holds a contradicting memory: the student should say which one is true */
+  clash: boolean;
 }
 
 /**
  * Merge memories.list() with export() (which also holds corrected/retired
  * memories) by id, then split them: active ones feed <memory> briefings,
- * retired ones are the audit trail. Newest first.
+ * retired ones are the audit trail. Newest first, with active clashes on top.
  */
 export function splitMemories(listed: MemoryRecord[], exported: unknown[] = []) {
   const byId = new Map<number, InspectedMemory>();
   for (const m of listed) {
-    if (Number.isInteger(m.id)) byId.set(m.id, { ...m, quote: null });
+    if (Number.isInteger(m.id)) byId.set(m.id, { ...m, quote: null, clash: isClashMemory(m) });
   }
   for (const raw of exported) {
     const m = normalizeMemory(raw);
@@ -602,12 +609,14 @@ export function splitMemories(listed: MemoryRecord[], exported: unknown[] = []) 
       sourceId: m.sourceId ?? prev?.sourceId ?? null,
       sourceLabels: Object.keys(m.sourceLabels).length ? m.sourceLabels : (prev?.sourceLabels ?? {}),
       quote: str((raw as { quote?: unknown } | null)?.quote) ?? prev?.quote ?? null,
+      clash: isClashMemory(m),
     });
   }
   const all = [...byId.values()].sort((a, b) => (b.saidAt ?? "").localeCompare(a.saidAt ?? "") || b.id - a.id);
   return {
     all,
-    activeMemories: all.filter((m) => isActiveMemory(m)),
+    // sort() is stable, so each group stays newest first
+    activeMemories: all.filter((m) => isActiveMemory(m)).sort((a, b) => Number(b.clash) - Number(a.clash)),
     retiredMemories: all.filter((m) => !isActiveMemory(m)),
   };
 }
@@ -715,6 +724,45 @@ export async function correct_single_memory(
     missing: res.missing.includes(memoryId),
     failed: res.failed[0] ?? null,
   };
+}
+
+export interface MemoryVersion extends InspectedMemory {
+  /** still believed by Geniffy; false for struck, superseded and ended versions */
+  active: boolean;
+}
+
+function toVersion(raw: unknown): MemoryVersion {
+  const m = normalizeMemory(raw);
+  return { ...m, quote: str((raw as { quote?: unknown } | null)?.quote), clash: isClashMemory(m), active: isActiveMemory(m) };
+}
+
+/**
+ * One memory and the versions Geniffy links to it: memories.get(id) in this student's own space.
+ * Read-only; null when the space has no such memory. `history` is passed on as the API returns it,
+ * oldest first: it usually includes the memory itself and, for a clash, the memory it clashes with.
+ * The API's own `current` flag only marks the memory that was asked for (struck ones have it too),
+ * so whether a version still holds is read from its status.
+ */
+export async function getMemoryHistory(
+  studentId: string,
+  memoryId: number
+): Promise<{ memory: MemoryVersion; history: MemoryVersion[]; latencyMs: number } | null> {
+  if (!Number.isSafeInteger(memoryId) || memoryId <= 0) throw new RangeError("memoryId must be a positive integer");
+  // checked here because a cached space client outlives a removed key
+  if (!is_geniffy_configured()) throw new MemoryUnavailableError("GENIFFY_API_KEY is not set");
+  const mem = space_for(studentId);
+  const startedAt = performance.now();
+  try {
+    const res = await guard("memories.get", READ_TIMEOUT_MS, () => mem.memories.get(memoryId));
+    return {
+      memory: toVersion(res.memory),
+      history: (res.history ?? []).map(toVersion),
+      latencyMs: Math.round(performance.now() - startedAt),
+    };
+  } catch (err) {
+    if (isNotFound(err)) return null;
+    throw err;
+  }
 }
 
 export async function get_batch_context(topicCue: string) {

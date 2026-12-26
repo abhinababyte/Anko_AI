@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Toaster } from "sonner";
 import { AppHeader } from "@/components/app-header";
 import { ErrorBanner } from "@/components/bits";
@@ -7,8 +7,10 @@ import { AppFooter } from "@/components/brand";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { WorkspaceBootSkeleton } from "@/components/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AccountLoginPage } from "@/features/auth/account-login-page";
 import { LoginPage } from "@/features/auth/login-page";
 import { useMediaQuery } from "@/lib/helpers";
+import { parseRoute, subscribePath } from "@/lib/routes";
 import { useApp } from "@/state/app-state";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -22,6 +24,7 @@ export function App() {
   // just under the sticky header, clear of the sheet ("Saved to your personal memory", Submit)
   // and of the bottom-right "Ask অঙ্ক AI" launcher; bottom-left while the Memory Vault fills the right side
   const phone = useMediaQuery("(max-width: 639px)");
+  const onAccountPage = parseRoute(useSyncExternalStore(subscribePath, () => window.location.pathname)).kind === "login";
 
   return (
     <TooltipProvider>
@@ -35,14 +38,12 @@ export function App() {
         </motion.div>
       ) : !user ? (
         <motion.div
-          key="login"
+          key={onAccountPage ? "account" : "login"}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.24, ease: EASE }}
         >
-          <ErrorBoundary>
-            <LoginPage />
-          </ErrorBoundary>
+          <ErrorBoundary>{onAccountPage ? <AccountLoginPage /> : <LoginPage />}</ErrorBoundary>
         </motion.div>
       ) : (
         <motion.div

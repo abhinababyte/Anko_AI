@@ -29,6 +29,7 @@ import {
   type StudentRecord,
   type SubjectId,
 } from "./data.js";
+import { isRegisteredId, studentProfileOf } from "./accounts.js";
 import {
   BATCH_SPACE_ID,
   add_batch_file,
@@ -38,11 +39,13 @@ import {
   recall_with_batch,
   sanitizeForMemoryTag,
   studentSpaceId,
+  isClashMemory,
   what_do_you_remember,
   type SourceRecord,
 } from "./memory.js";
 import { humanizeIds, stripRuleLabel, studentCount } from "./humanize.js";
 import { buildJourney, confidenceFlagOf, emptyConfidenceStats, type ConfidenceFlag, type ConfidenceStats } from "./journey.js";
+import { computeRetention, type RetentionInfo } from "./retention.js";
 import { CohortStore, getStore, type AttemptInput, type StudentState } from "./store.js";
 
 const studentLanguages: Record<string, Language> = {
@@ -744,8 +747,27 @@ function journeyForUi(student: StudentState, scope: CurriculumScope = {}) {
     });
 }
 
-function formatStudentSummaryForUi(student: StudentState, language: Language, scope: CurriculumScope = {}) {
-  const profile = STUDENT_PROFILES[student.id] ?? {
+/**
+ * Estimated recall of a mastered trap on `sessionDate`. The clock restarts at every correct solve on it up to
+ * that day, so answering a "needs refresh" question really refreshes it. The solves judged for confidence are
+ * the latest `required` ones: for a trap not solved since, exactly those that earned the mastery.
+ */
+function retentionOf(student: StudentState, m: StudentState["misconceptions"][string], stats: ConfidenceStats | undefined, sessionDate: string) {
+  if (m.status !== "mastered") return null;
+  const solves = student.attempts
+    .filter((a) => a.correct && a.targetMisconception === m.tag && istDate(a.createdAt) <= sessionDate)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const dates = [m.masteredAt ?? m.lastSeenAt, solves.at(-1)?.createdAt].filter((d): d is string => !!d).map(istDate);
+  return computeRetention({
+    lastDate: dates.sort().at(-1),
+    sessionDate,
+    fragile: solves.slice(-m.required).some((a) => confidenceFlagOf(a) === "fragile_solve"),
+    relapseCount: stats?.relapseCount ?? 0,
+  });
+}
+
+function formatStudentSummaryForUi(student: StudentState, language: Language, scope: CurriculumScope = {}, sessionDate = todayIst()) {
+  const profile = studentProfileOf(student.id) ?? {
     id: student.id,
     name: student.id,
     exam: "Madhyamik (Class X)",
@@ -759,6 +781,7 @@ function formatStudentSummaryForUi(student: StudentState, language: Language, sc
     const relatedWrong = student.attempts.filter((a) => a.misconception === m.tag && !a.correct);
     const latestWrong = relatedWrong[relatedWrong.length - 1];
     const def = MISCONCEPTIONS[m.tag];
+    const retention = retentionOf(student, m, stats[m.tag], sessionDate);
     return {
       misconceptionId: m.tag,
       examId: def?.examId ?? null,
@@ -775,6 +798,7 @@ function formatStudentSummaryForUi(student: StudentState, language: Language, sc
       lastUpdatedDate: istDate(m.lastSeenAt),
       masteredDate: m.masteredAt ? istDate(m.masteredAt) : undefined,
       ...(stats[m.tag] ?? emptyConfidenceStats()),
+      ...(retention ? { retention } : {}),
     };
   });
 
@@ -926,7 +950,7 @@ export function resolveStudentScope(
   requested: { examId?: string; subjectId?: string; chapterId?: string; topic?: string },
   student: StudentState | null = null
 ): { examId: ExamId; subjectId: SubjectId; chapterId: string } {
-  const profile = STUDENT_PROFILES[studentId];
+  const profile = studentProfileOf(studentId);
   if (!profile) throw new Error(`Unknown student "${studentId}".`);
   if (requested.examId !== undefined && requested.examId !== profile.examId) {
     if (!isExamId(requested.examId)) throw new ScopeError(400, "invalid_exam", `Unknown exam "${requested.examId}".`);
@@ -974,7 +998,7 @@ export async function openTutorSession(
   },
   store: CohortStore = getStore()
 ) {
-  const profile = STUDENT_PROFILES[params.studentId];
+  const profile = studentProfileOf(params.studentId);
   if (!profile) throw new Error(`Unknown student "${params.studentId}".`);
 
   const memoryEnabled = params.memoryEnabled !== false;
@@ -984,7 +1008,7 @@ export async function openTutorSession(
 
   const student = await store.ensureStudent(params.studentId);
   const scope = resolveStudentScope(params.studentId, params, student);
-  const uiStudent = formatStudentSummaryForUi(student, lang, scope);
+  const uiStudent = formatStudentSummaryForUi(student, lang, scope, sessionDate);
   const scopeInfo = {
     examId: scope.examId,
     subjectId: scope.subjectId,
@@ -1136,7 +1160,7 @@ export async function submitAttempt(
   },
   store: CohortStore = getStore()
 ) {
-  const profile = STUDENT_PROFILES[params.studentId];
+  const profile = studentProfileOf(params.studentId);
   if (!profile) throw new Error(`Unknown student "${params.studentId}".`);
 
   const q = findQuestion(params.questionId);
@@ -1314,10 +1338,21 @@ const MOCK_SIZE = 5;
 
 export type MockSelectionReason = "blind_spot_priority" | "active_trap" | "retention_check" | "syllabus_practice" | "generic_practice";
 
+/** Why a memory-on question is where it is, for the student; a generic set has no such reason. */
+export type MockReviewReason = "blind_spot" | "active_trap" | "fading_memory" | "retired_check" | "new";
+const REVIEW_REASON: Record<MockSelectionReason, MockReviewReason | null> = {
+  blind_spot_priority: "blind_spot",
+  active_trap: "active_trap",
+  retention_check: "retired_check",
+  syllabus_practice: "new",
+  generic_practice: null,
+};
+
 const MOCK_REASON_ORDER: MockSelectionReason[] = ["blind_spot_priority", "active_trap", "retention_check", "syllabus_practice", "generic_practice"];
 
 /** The only question fields a mock may send before submission: no answers, traps, hints or reasoning chips. */
-function mockQuestion(q: QuestionItem, selectionReason: MockSelectionReason) {
+function mockQuestion(q: QuestionItem, selectionReason: MockSelectionReason, fading?: RetentionInfo) {
+  const reviewReason = fading ? "fading_memory" : REVIEW_REASON[selectionReason];
   return {
     questionId: q.id,
     promptEn: q.promptEn,
@@ -1330,6 +1365,8 @@ function mockQuestion(q: QuestionItem, selectionReason: MockSelectionReason) {
     subjectId: q.subjectId,
     chapterId: q.chapterId,
     selectionReason,
+    ...(reviewReason ? { reviewReason } : {}),
+    ...(fading ? { retentionPercent: fading.percent } : {}),
   };
 }
 
@@ -1362,12 +1399,14 @@ export async function buildAdaptiveMiniMock(
   if (params.language) studentLanguages[params.studentId] = params.language;
   const shown = params.excludeQuestionIds ?? [];
 
-  const picked = new Map<string, { question: QuestionItem; reason: MockSelectionReason }>();
+  const sessionDate = cleanSessionDate(params.sessionDate);
+
+  const picked = new Map<string, { question: QuestionItem; reason: MockSelectionReason; fading?: RetentionInfo }>();
   const pickedTraps = new Set<string>();
   const full = () => picked.size >= MOCK_SIZE;
-  const add = (question: QuestionItem | undefined, reason: MockSelectionReason) => {
+  const add = (question: QuestionItem | undefined, reason: MockSelectionReason, fading?: RetentionInfo) => {
     if (!question || full() || picked.has(question.id)) return;
-    picked.set(question.id, { question, reason });
+    picked.set(question.id, { question, reason, fading });
     pickedTraps.add(question.misconceptionId);
   };
   /** New traps first, then further variants of traps already in the set. */
@@ -1381,7 +1420,7 @@ export async function buildAdaptiveMiniMock(
   const bankOf = (pass: readonly SubjectId[]) => pass.flatMap((s) => scopedBank({ examId, subjectId: s }));
 
   if (!memoryEnabled) {
-    const day = Math.floor(Date.parse(`${cleanSessionDate(params.sessionDate)}T00:00:00Z`) / 86_400_000) || 0;
+    const day = Math.floor(Date.parse(`${sessionDate}T00:00:00Z`) / 86_400_000) || 0;
     for (const pass of passes) {
       const bank = bankOf(pass);
       const start = bank.length ? Math.abs(day) % bank.length : 0;
@@ -1412,8 +1451,17 @@ export async function buildAdaptiveMiniMock(
       for (const m of active.filter((x) => atRisk(x.tag))) add(freshest(questionsFor(m.tag))[0], "blind_spot_priority");
       for (const m of active.filter((x) => !atRisk(x.tag))) add(freshest(questionsFor(m.tag))[0], "active_trap");
 
-      // one retired trap at most, the one checked longest ago
-      const retired = here.filter((m) => m.status === "mastered").sort((a, b) => a.lastSeenAt.localeCompare(b.lastSeenAt))[0];
+      const mastered = here
+        .filter((m) => m.status === "mastered")
+        .map((m) => ({ tag: m.tag, lastSeenAt: m.lastSeenAt, retention: retentionOf(student, m, stats[m.tag], sessionDate) }));
+      // retired traps that are probably slipping by the session date, weakest first
+      const slipping = mastered.filter((m) => m.retention && m.retention.tier !== "strong").sort((a, b) => a.retention!.score - b.retention!.score);
+      for (const m of slipping) {
+        add(freshest(questionsFor(m.tag))[0], "retention_check", m.retention!);
+        retentionChecks++;
+      }
+      // none slipping: still one retired trap, the one checked longest ago
+      const retired = mastered.sort((a, b) => a.lastSeenAt.localeCompare(b.lastSeenAt))[0];
       if (retired && retentionChecks === 0 && !full()) {
         add(freshest(questionsFor(retired.tag))[0], "retention_check");
         retentionChecks++;
@@ -1425,8 +1473,11 @@ export async function buildAdaptiveMiniMock(
   }
 
   const questions = [...picked.values()]
-    .sort((a, b) => MOCK_REASON_ORDER.indexOf(a.reason) - MOCK_REASON_ORDER.indexOf(b.reason))
-    .map(({ question, reason }) => mockQuestion(question, reason));
+    .sort(
+      (a, b) =>
+        MOCK_REASON_ORDER.indexOf(a.reason) - MOCK_REASON_ORDER.indexOf(b.reason) || (a.fading?.score ?? 1) - (b.fading?.score ?? 1)
+    )
+    .map(({ question, reason, fading }) => mockQuestion(question, reason, fading));
   return { memoryEnabled, examId, subjectId: subjectId ?? null, total: questions.length, questions };
 }
 
@@ -1736,7 +1787,7 @@ export async function askTutor(params: {
   language?: Language;
   memoryEnabled?: boolean;
 }) {
-  const profile = STUDENT_PROFILES[params.studentId];
+  const profile = studentProfileOf(params.studentId);
   if (!profile) throw new Error(`Unknown student "${params.studentId}".`);
   const question = params.question.trim().slice(0, 500);
   if (!question) throw new Error("Please type a question.");
@@ -2812,15 +2863,16 @@ function teacherLocalAnswer(question: string, lang: Language, scope: CurriculumS
  * "What do you remember?" for one student: Geniffy memories split into active
  * (fed into <memory> briefings) vs retired (corrected, audit trail only), the
  * local mastery tracker split the same way, and an error audit note.
- * `deps.inspect` is injectable for tests.
+ * `deps.inspect` is injectable for tests; `deps.sessionDate` (YYYY-MM-DD, default today) is the day
+ * the retention of mastered traps is computed for.
  */
 export async function getStudentMemoryInspection(
   studentId: string,
   store: CohortStore = getStore(),
-  deps: { inspect?: typeof what_do_you_remember } = {}
+  deps: { inspect?: typeof what_do_you_remember; sessionDate?: string } = {}
 ) {
   const student = await store.ensureStudent(studentId);
-  const uiStudent = formatStudentSummaryForUi(student, studentLanguages[studentId] ?? "en");
+  const uiStudent = formatStudentSummaryForUi(student, studentLanguages[studentId] ?? studentProfileOf(studentId)?.language ?? "en", {}, cleanSessionDate(deps.sessionDate));
   const geniffyData = await (deps.inspect ?? what_do_you_remember)(studentId);
   const geniffyStatus = get_geniffy_status();
   return {
@@ -2833,6 +2885,8 @@ export async function getStudentMemoryInspection(
     },
     geniffy: geniffyData,
     activeMemories: geniffyData.activeMemories,
+    /** active memories Geniffy marks as contradicting each other; they come first in activeMemories */
+    clashCount: geniffyData.activeMemories.filter(isClashMemory).length,
     retiredMemories: geniffyData.retiredMemories,
     localMisconceptions: {
       active: uiStudent.misconceptions.filter((m) => m.status === "active"),
@@ -2863,6 +2917,8 @@ export async function resetDemoCohort(store: CohortStore = getStore()) {
   const initial = createInitialStudents();
   const converted: Record<string, StudentState> = {};
   for (const [id, record] of Object.entries(initial)) converted[id] = toStudentState(record);
+  // only the demo cohort is reset: a registered student's work is theirs
+  for (const [id, state] of Object.entries(store.getAllStudents())) if (isRegisteredId(id)) converted[id] = state;
   await store.resetAllLocal(converted);
   return listStudents(store);
 }

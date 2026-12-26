@@ -1,4 +1,4 @@
-import type { ExamId, Lang, Me, SubjectId, TutorSession } from "./types";
+import type { ExamId, Lang, Me, MemoryHistoryResponse, NewAccount, SubjectId, TutorSession } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -81,6 +81,16 @@ export function loginUser(userId: string, scope: LoginScope = {}): Promise<Me> {
   return postJson<Me>("/api/auth/login", { userId: userId.trim().toLowerCase(), ...scope });
 }
 
+/** Create a student or teacher account; the server signs it in with the same HttpOnly cookie. */
+export async function registerAccount(account: NewAccount): Promise<Me> {
+  return (await postJson<{ user: Me }>("/api/auth/register", account)).user;
+}
+
+/** Sign in to a registered account. A wrong password and an unknown email get the same 401. */
+export async function passwordLogin(email: string, password: string): Promise<Me> {
+  return (await postJson<{ user: Me }>("/api/auth/password-login", { email, password })).user;
+}
+
 /** What the student is practising: everything /api/tutor/open needs besides the memory flag. */
 export interface TutorOpenScope {
   subjectId: SubjectId | null;
@@ -107,6 +117,11 @@ export function openTutorSession(scope: TutorOpenScope, memoryEnabled: boolean, 
     },
     { signal }
   );
+}
+
+/** The versions Geniffy links to one memory in the signed-in student's own space. Read-only. */
+export function fetchMemoryHistory(memoryId: number, signal?: AbortSignal): Promise<MemoryHistoryResponse> {
+  return api<MemoryHistoryResponse>(`/api/memory/${memoryId}/history`, { signal });
 }
 
 /** Same-origin URL of an official per-subject syllabus PDF (cookie-protected on the server). */

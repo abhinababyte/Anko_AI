@@ -1,13 +1,14 @@
 import NumberFlow from "@number-flow/react";
-import { Loader2, RotateCcw, Trash2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, History, Loader2, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Tabs } from "radix-ui";
 import { Drawer } from "vaul";
 import { Empty, ErrorBanner, ItemCard, Tag } from "@/components/bits";
 import { JourneyTimeline } from "@/components/journey-timeline";
 import { MemoryText } from "@/components/memory-text";
+import { RetentionMeter } from "@/components/retention-meter";
 import { Skeleton } from "@/components/skeleton";
 import {
   AlertDialog,
@@ -21,11 +22,11 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { ApiError, api } from "@/lib/api";
-import { errorMessage, shortDate, useMediaQuery } from "@/lib/helpers";
+import { ApiError, api, fetchMemoryHistory } from "@/lib/api";
+import { errorMessage, localDigits, shortDate, useMediaQuery } from "@/lib/helpers";
 import { fill, humanizeMemory, trapTitle } from "@/lib/humanize";
 import type { I18nKey } from "@/lib/i18n";
-import type { CorrectResponse, GeniffyStatus, InspectedMemory, Inspection, UiMisconception } from "@/lib/types";
+import type { CorrectResponse, GeniffyStatus, InspectedMemory, Inspection, MemoryHistoryResponse, MemoryVersion, UiMisconception } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/state/app-state";
 import { MemoryQuery } from "./memory-query";
@@ -66,7 +67,7 @@ export function MemoryVaultSheet({
   onForget: () => Promise<void>;
   forgetting: boolean;
 }) {
-  const { setGeniffy, llmMode, t, lang, bootstrap } = useApp();
+  const { setGeniffy, llmMode, t, lang, bootstrap, sessionDate } = useApp();
   /** Sources are titled by code ("Attempt on quad_2"), so the fixed part is translated and the id is named. */
   const sourceTitle = (title: string) => {
     const [, kind, id] = /^(Attempt on|Mastered|Teacher observation:)\s+(\S+)$/.exec(title) ?? [];
@@ -84,7 +85,7 @@ export function MemoryVaultSheet({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await api<Inspection>("/api/memory/inspect");
+      const d = await api<Inspection>(`/api/memory/inspect?date=${sessionDate}`);
       setData(d);
       setGeniffy(d.geniffyStatus);
       setNote((prev) => (prev?.kind === "err" ? null : prev));
@@ -93,7 +94,7 @@ export function MemoryVaultSheet({
     } finally {
       setLoading(false);
     }
-  }, [setGeniffy]);
+  }, [setGeniffy, sessionDate]);
 
   useEffect(() => {
     if (open) {
@@ -125,6 +126,7 @@ export function MemoryVaultSheet({
   const space = data?.student.space ?? `student_${studentId}`;
 
   const active = data?.activeMemories ?? [];
+  const clashes = data?.clashCount ?? 0;
   const retired = data?.retiredMemories ?? [];
   const localActive = data?.localMisconceptions.active ?? [];
   const localMastered = data?.localMisconceptions.mastered ?? [];
@@ -259,6 +261,21 @@ export function MemoryVaultSheet({
                       {t("vaultActiveTitle")}
                     </ColumnTitle>
                     <p className="text-sm text-muted-foreground">{t("vaultActiveHint")}</p>
+                    {clashes > 0 && (
+                      <div
+                        role="status"
+                        data-testid="clash-banner"
+                        className="mt-3 flex items-start gap-2 rounded-[10px] border border-danger-line bg-danger-tint px-3.5 py-2.5 text-destructive"
+                      >
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="tnum text-sm leading-snug font-bold">
+                            {clashes === 1 ? t("clashBannerOne") : fill(t("clashBannerMany"), { n: localDigits(clashes, lang) })}
+                          </p>
+                          <p className="mt-0.5 text-xs leading-snug">{t("clashBannerHint")}</p>
+                        </div>
+                      </div>
+                    )}
                     <div className="mt-3 flex flex-col gap-2">
                       {data && active.length === 0 && (
                         <Empty>{t(g?.configured ? "vaultActiveEmpty" : "vaultActiveOffline")}</Empty>
@@ -273,6 +290,7 @@ export function MemoryVaultSheet({
                               if (text) setNote({ kind: "ok", text });
                             }}
                             onNote={setNote}
+                            onStatus={handleStatus}
                           />
                         ))}
                       </AnimatePresence>
@@ -290,6 +308,10 @@ export function MemoryVaultSheet({
                     <p className="text-sm text-muted-foreground">{t("vaultRetiredHint")}</p>
                     <div className="mt-3 flex flex-col gap-2">
                       {data && retired.length + localMastered.length === 0 && <Empty>{t("vaultRetiredEmpty")}</Empty>}
+                      {/* the local tracker decides what is mastered, so its retention meters come first */}
+                      {localMastered.map((m) => (
+                        <LocalMisconception key={m.misconceptionId} m={m} mastered />
+                      ))}
                       {retired.map((m) => (
                         <ItemCard key={m.id} accent="emerald" dashed>
                           <strong className="tnum min-w-0 text-sm">
@@ -297,10 +319,8 @@ export function MemoryVaultSheet({
                           </strong>
                           <MemoryBody m={m} />
                           <Provenance m={m} />
+                          <MemoryHistory memoryId={m.id} onStatus={handleStatus} />
                         </ItemCard>
-                      ))}
-                      {localMastered.map((m) => (
-                        <LocalMisconception key={m.misconceptionId} m={m} mastered />
                       ))}
                     </div>
                   </div>
@@ -393,8 +413,18 @@ export function MemoryVaultSheet({
   );
 }
 
-function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrected: (d: Inspection, text: string) => void; onNote: (n: Note) => void }) {
-  const { t } = useApp();
+function ActiveMemory({
+  m,
+  onCorrected,
+  onNote,
+  onStatus,
+}: {
+  m: InspectedMemory;
+  onCorrected: (d: Inspection, text: string) => void;
+  onNote: (n: Note) => void;
+  onStatus: (s: GeniffyStatus) => void;
+}) {
+  const { t, sessionDate } = useApp();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const withId = (key: I18nKey) => t(key).replace("{id}", String(m.id));
@@ -406,7 +436,7 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
     if (!correctionText) return;
     setBusy(true);
     try {
-      const res = await api<CorrectResponse>("/api/memory/correct", {
+      const res = await api<CorrectResponse>(`/api/memory/correct?date=${sessionDate}`, {
         method: "POST",
         body: JSON.stringify({ memoryId: m.id, correctionText }),
       });
@@ -423,13 +453,26 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
 
   return (
     <motion.div layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} transition={{ duration: 0.25 }}>
-      <ItemCard>
-        <div className="flex items-start justify-between gap-2">
-          <strong className="tnum min-w-0 text-sm">
+      <ItemCard className={cn(m.clash && "border-destructive/45 bg-danger-tint/50")}>
+        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1" data-clash={m.clash || undefined}>
+          <strong className="tnum flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
             {t("vaultActiveNote")} · {m.saidAt ? shortDate(m.saidAt) : t("vaultDateUnknown")}
+            {m.clash && (
+              <Tag tone="err">
+                <AlertTriangle className="size-3" aria-hidden="true" />
+                {t("clashBadge")}
+              </Tag>
+            )}
           </strong>
-          <Button type="button" variant="ghost" size="xs" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {t("vaultCorrectBtn")}
+          <Button
+            type="button"
+            variant={m.clash ? "outline" : "ghost"}
+            size="xs"
+            className={cn(m.clash && "border-danger-line bg-white text-destructive hover:bg-destructive hover:text-white")}
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+          >
+            {t(m.clash ? "clashResolveBtn" : "vaultCorrectBtn")}
           </Button>
         </div>
         <MemoryBody m={m} wash />
@@ -463,8 +506,120 @@ function ActiveMemory({ m, onCorrected, onNote }: { m: InspectedMemory; onCorrec
             </motion.form>
           )}
         </AnimatePresence>
+        {/* a changed status means a changed lineage, so an open list never outlives it */}
+        <MemoryHistory key={m.status} memoryId={m.id} onStatus={onStatus} />
       </ItemCard>
     </motion.div>
+  );
+}
+
+/** The versions Geniffy links to one memory, read from the student's own space each time it is opened. */
+function MemoryHistory({ memoryId, onStatus }: { memoryId: number; onStatus: (s: GeniffyStatus) => void }) {
+  const { t, lang } = useApp();
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState<MemoryHistoryResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  const load = async () => {
+    request.current?.abort();
+    const ctrl = new AbortController();
+    request.current = ctrl;
+    setData(null);
+    setError(null);
+    try {
+      const res = await fetchMemoryHistory(memoryId, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setData(res);
+      onStatus(res.geniffyStatus);
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      setError(err instanceof ApiError && err.status === 404 ? fill(t("vaultMemoryMissing"), { id: memoryId }) : t("historyError"));
+    }
+  };
+
+  const toggle = () => {
+    if (open) request.current?.abort();
+    else void load();
+    setOpen(!open);
+  };
+
+  // Geniffy usually lists the memory itself too, but not always, so it is added when missing
+  const others = data?.history.filter((v) => v.id !== memoryId) ?? [];
+  const versions = data ? (others.length === data.history.length ? [...others, data.memory] : data.history) : [];
+
+  return (
+    <div className="mt-1" data-testid="memory-history">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={listId}
+        className="-ml-1 inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-[6px] px-1 text-xs font-semibold text-ink-2 transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <History className="size-3.5" aria-hidden="true" />
+        {t(open ? "historyHide" : "historyView")}
+        <ChevronDown className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")} aria-hidden="true" />
+      </button>
+      <div id={listId} aria-live="polite">
+        {open &&
+          (error ? (
+            <ErrorBanner message={error} onRetry={() => void load()} retryLabel={t("retryBtn")} className="mt-1 gap-2 px-3 py-2 text-xs" />
+          ) : !data ? (
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              {t("historyLoading")}
+            </p>
+          ) : others.length === 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">{t("historyNone")}</p>
+          ) : (
+            <>
+              <p className="tnum mt-1 text-[0.7rem] text-muted-foreground">
+                {fill(t("historyCount"), { n: localDigits(others.length, lang), ms: localDigits(data.latencyMs, lang) })}
+              </p>
+              <ol aria-label={fill(t("historyFor"), { id: memoryId })} className="mt-1.5 ml-1.5 flex flex-col gap-2.5 border-l-2 border-line-2 pl-3.5">
+                {versions.map((v) => (
+                  <HistoryVersion key={v.id} v={v} self={v.id === memoryId} />
+                ))}
+              </ol>
+            </>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+/** Labelled from the version's own Geniffy status, which is also shown word for word. */
+function HistoryVersion({ v, self }: { v: MemoryVersion; self: boolean }) {
+  const { t } = useApp();
+  return (
+    <li className="relative min-w-0" data-version={v.id} data-self={self || undefined}>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute top-1.5 -left-[20px] size-2.5 rounded-full border-2 border-white",
+          v.clash ? "bg-destructive" : v.active ? "bg-emerald" : "bg-faint"
+        )}
+      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Tag tone={v.clash ? "err" : v.active ? "mastered" : "neutral"}>{t(v.clash ? "clashBadge" : v.active ? "historyCurrent" : "historySuperseded")}</Tag>
+        {self && <span className="text-[0.69rem] font-bold text-foreground">{t("historyThis")}</span>}
+        <span className="tnum font-mono text-[0.68rem] text-muted-foreground">
+          #{v.id}
+          {v.status && ` · ${v.status}`} · {v.saidAt ? <time dateTime={v.saidAt}>{shortDate(v.saidAt)}</time> : t("vaultDateUnknown")}
+        </span>
+      </div>
+      <p className={cn("mt-0.5 text-xs leading-relaxed", v.active ? "text-foreground" : "text-muted-foreground")}>
+        <MemoryText text={v.text} />
+      </p>
+      {v.quote && (
+        <p className={cn("text-xs text-muted-foreground", !/[\u0980-\u09FF]/.test(v.quote) && "italic")}>
+          “<MemoryText text={v.quote} />”
+        </p>
+      )}
+    </li>
   );
 }
 
@@ -517,6 +672,7 @@ function LocalMisconception({ m, mastered }: { m: UiMisconception; mastered?: bo
           ? t("vaultLocalMastered").replace("{date}", m.masteredDate || "")
           : t("vaultLocalStreak").replace("{streak}", `${m.streak}/${m.required || 2}`).replace("{date}", m.firstSeenDate)}
       </span>
+      {m.retention && <RetentionMeter retention={m.retention} />}
     </ItemCard>
   );
 }

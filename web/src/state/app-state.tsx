@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, fetchMe, loginUser, logoutUser, setUnauthorizedHandler, type LoginScope } from "@/lib/api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, fetchMe, loginUser, logoutUser, passwordLogin, registerAccount, setUnauthorizedHandler, type LoginScope } from "@/lib/api";
+import { subjectsOf } from "@/lib/curriculum";
 import { stopSpeaking } from "@/lib/helpers";
 import { translate, type I18nKey } from "@/lib/i18n";
-import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, Me, Role, SubjectId } from "@/lib/types";
+import { navigate, parseRoute, pathForUser } from "@/lib/routes";
+import type { Bootstrap, ChipLang, GeniffyStatus, Lang, LlmMode, Me, NewAccount, Role, SubjectId } from "@/lib/types";
 
 export interface StudentStepperBridge {
   steps: {
@@ -54,11 +56,14 @@ interface AppState {
   clearAuthNotice: () => void;
   /** `scope` = { exam } for a student, { exam, subject } for a teacher (bound into the signed cookie). */
   signIn: (userId: string, expectedRole?: Role, scope?: LoginScope) => Promise<Me>;
+  /** Registered accounts (/login). */
+  signInWithPassword: (email: string, password: string) => Promise<void>;
+  register: (account: NewAccount) => Promise<void>;
   signOut: () => Promise<void>;
 
   // Bootstrap & Environment status
   bootstrap: Bootstrap | null;
-  reloadBootstrap: () => Promise<void>;
+  reloadBootstrap: () => Promise<Bootstrap | null>;
   geniffy: GeniffyStatus | null;
   setGeniffy: (g: GeniffyStatus) => void;
   llmMode: LlmMode;
@@ -103,6 +108,19 @@ interface AppState {
 
 const Ctx = createContext<AppState | null>(null);
 
+/** The subject named in the address, only if this student really has it. */
+function subjectFromUrl(user: Me, bootstrap: Bootstrap | null): SubjectId | null {
+  const route = parseRoute(window.location.pathname);
+  if (user.role !== "student" || route.kind !== "student" || route.exam !== user.exam) return null;
+  return subjectsOf(bootstrap, user.exam).find((s) => s === route.subject) ?? null;
+}
+
+/** Signed out: a workspace address goes back to the start page; / and /login stay as they are. */
+function leaveWorkspaceUrl(replace: boolean) {
+  const { kind } = parseRoute(window.location.pathname);
+  if (kind === "student" || kind === "teacher") navigate("/", replace);
+}
+
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [lang, setLang] = useState<Lang>("en");
   const [user, setUser] = useState<Me | null>(null);
@@ -128,6 +146,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [teacherDrillId, setTeacherDrillId] = useState<string | null>(null);
   const [studentStepper, setStudentStepper] = useState<StudentStepperBridge | null>(null);
 
+  /** set by signing in or out: that address change is a step the Back button can undo */
+  const pushNext = useRef(false);
+  const lastSubject = useRef<SubjectId | null>(null);
+
   const resetWorkspaceState = useCallback(() => {
     stopSpeaking();
     setTopic("auto");
@@ -150,8 +172,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setBootstrap(data);
       setGeniffy(data.geniffy);
       setBootError(null);
+      return data;
     } catch (err) {
       setBootError(err instanceof Error ? err.message : String(err));
+      return null;
     }
   }, []);
 
@@ -161,11 +185,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
     async function init() {
       try {
-        const [meResult] = await Promise.allSettled([fetchMe(controller.signal), reloadBootstrap()]);
+        const [meResult, bootResult] = await Promise.allSettled([fetchMe(controller.signal), reloadBootstrap()]);
         if (!active) return;
         if (meResult.status === "fulfilled") {
-          setUser(meResult.value);
-          setSessionDate(initialSessionDate(meResult.value?.userId));
+          const me = meResult.value;
+          setUser(me);
+          setSessionDate(initialSessionDate(me?.userId));
+          if (me?.language) setLang(me.language);
+          // a refresh reopens the subject in the address instead of the server's default one
+          if (me) setSubjectId(subjectFromUrl(me, bootResult.status === "fulfilled" ? bootResult.value : null));
         }
       } finally {
         if (active) setAuthLoading(false);
@@ -189,9 +217,56 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [resetWorkspaceState]);
 
+  // State → address. Signing in or out and switching subject add a history entry; everything else
+  // (first load, the server's default subject arriving, an expired session) corrects the current one.
+  useEffect(() => {
+    if (authLoading) return;
+    const switched = lastSubject.current !== null && subjectId !== null && lastSubject.current !== subjectId;
+    const push = pushNext.current || switched;
+    pushNext.current = false;
+    lastSubject.current = subjectId;
+    if (user) navigate(pathForUser(user, subjectId), !push);
+    else leaveWorkspaceUrl(!push);
+  }, [authLoading, user, subjectId]);
+
+  // Address → state, on Back and Forward. Only another subject of the student's own exam opens;
+  // any other address snaps back to where this user belongs.
+  useEffect(() => {
+    if (authLoading) return;
+    const onPopState = () => {
+      if (!user) {
+        leaveWorkspaceUrl(true);
+        return;
+      }
+      const next = subjectFromUrl(user, bootstrap);
+      if (!next) {
+        navigate(pathForUser(user, subjectId), true);
+      } else if (next !== subjectId) {
+        setTopic("auto");
+        setChapterId("auto");
+        setSubjectId(next);
+        setSessionNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [authLoading, user, subjectId, bootstrap]);
+
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  /** The server has set the cookie: open this user's workspace from a clean state. */
+  const enter = useCallback(
+    (me: Me) => {
+      resetWorkspaceState();
+      setSessionDate(initialSessionDate(me.userId));
+      setAuthNotice(null);
+      pushNext.current = true;
+      setUser(me);
+    },
+    [resetWorkspaceState]
+  );
 
   const signIn = useCallback(
     async (userId: string, expectedRole?: Role, scope?: LoginScope) => {
@@ -200,14 +275,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         await logoutUser().catch(() => {});
         throw new RoleMismatchError(me.role, expectedRole);
       }
-      resetWorkspaceState();
-      setSessionDate(initialSessionDate(me.userId));
-      setAuthNotice(null);
-      setUser(me);
+      enter(me);
       return me;
     },
-    [resetWorkspaceState]
+    [enter]
   );
+
+  const enterAccount = useCallback(
+    (me: Me) => {
+      setLang(me.language ?? "en");
+      enter(me);
+    },
+    [enter]
+  );
+  const signInWithPassword = useCallback(async (email: string, password: string) => enterAccount(await passwordLogin(email, password)), [enterAccount]);
+  const register = useCallback(async (account: NewAccount) => enterAccount(await registerAccount(account)), [enterAccount]);
 
   const signOut = useCallback(async () => {
     try {
@@ -215,6 +297,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } catch {
       // Clear local session state even if network is flaky
     }
+    pushNext.current = true;
     setUser(null);
     resetWorkspaceState();
     setLang("en"); // a Bengali workspace always signs out to the English login page
@@ -235,6 +318,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       authNotice,
       clearAuthNotice,
       signIn,
+      signInWithPassword,
+      register,
       signOut,
       bootstrap,
       reloadBootstrap,
@@ -277,6 +362,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       authNotice,
       clearAuthNotice,
       signIn,
+      signInWithPassword,
+      register,
       signOut,
       bootstrap,
       reloadBootstrap,

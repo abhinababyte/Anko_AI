@@ -21,6 +21,7 @@ process.env.SESSION_SECRET ??= "test-secret-0123456789abcdef0123456789abcdef";
 
 const data = await import("../src/data.js");
 const tutor = await import("../src/tutor.js");
+const { computeRetention } = await import("../src/retention.js");
 const { CohortStore } = await import("../src/store.js");
 const { createApp } = await import("../src/server.js");
 // src/server.ts imports dotenv/config, which re-loads unset keys from .env; re-clear for offline determinism.
@@ -734,7 +735,7 @@ await test("11. POST /api/tutor/mock: 401 / 403, 5 questions of the student's ex
     assert.equal((await post(mock, { subjectId: "biology" }, rohan)).status, 400, "not a Madhyamik subject");
 
     // every student, both modes: 5 distinct questions of their own exam and only the allowed fields
-    const allowed = ["questionId", "promptEn", "promptBn", "questionFormat", "options", "topic", "topicBn", "examSourceBadge", "subjectId", "chapterId", "selectionReason"];
+    const allowed = ["questionId", "promptEn", "promptBn", "questionFormat", "options", "topic", "topicBn", "examSourceBadge", "subjectId", "chapterId", "selectionReason", "reviewReason", "retentionPercent"];
     for (const [id, profile] of Object.entries(data.STUDENT_PROFILES)) {
       const cookie = await login({ userId: id });
       for (const memoryEnabled of [true, false]) {
@@ -746,10 +747,11 @@ await test("11. POST /api/tutor/mock: 401 / 403, 5 questions of the student's ex
         for (const q of r.json.questions) {
           assert.deepEqual(Object.keys(q).filter((k) => !allowed.includes(k)), []);
           for (const o of q.options ?? []) assert.deepEqual(Object.keys(o).sort(), ["label", "textBn", "textEn", "value"]);
-          if (!memoryEnabled) assert.equal(q.selectionReason, "generic_practice");
+          if (!memoryEnabled) assert.deepEqual([q.selectionReason, "reviewReason" in q, "retentionPercent" in q], ["generic_practice", false, false]);
+          assert.equal("retentionPercent" in q, q.reviewReason === "fading_memory");
         }
         assert.doesNotMatch(JSON.stringify(r.json), /acceptedAnswers|canonicalAnswer|commonTrapAnswers|hintEn|reasoningChips/);
-        assert.ok(r.json.questions.filter((q: any) => q.selectionReason === "retention_check").length <= 1);
+        assert.ok(r.json.questions.filter((q: any) => q.reviewReason === "retired_check").length <= 1, "one check at most on a trap that isn't slipping");
       }
     }
 
@@ -862,6 +864,87 @@ await test("12. POST /api/tutor/mock/submit: bad input saves nothing, OFF never 
     const second = (await post(url, { items: [item("quad_2", data.findQuestion("quad_2")!.canonicalAnswer)], sessionDate: "2026-12-20" }, rohan)).json;
     assert.equal(second.results[0].masteryAction, "retired_mastered");
     assert.deepEqual(second.revisionPlan[1].tasks.map((x: any) => x.misconceptionId).sort(), ["adding_denominators", "sign_distribution"], "day 2 lists the traps still active");
+  } finally {
+    close();
+    await store.stop();
+  }
+});
+
+// ---------------------------------------------------------------------------
+await test("13. retention estimate: 21d confident / 6d fragile, divided by relapses, tiers, clamped, no date = no number", () => {
+  const at = (sessionDate: string, more: { fragile?: boolean; relapseCount?: number; lastDate?: string | null } = {}) =>
+    computeRetention({ lastDate: "2026-12-01", sessionDate, fragile: false, relapseCount: 0, ...more });
+
+  assert.deepEqual(at("2026-12-01"), { score: 1, percent: 100, tier: "strong", stabilityDays: 21, daysElapsed: 0, fragile: false });
+  assert.deepEqual([at("2026-12-15")!.percent, at("2026-12-15")!.tier], [51, "fading"], "e^(-14/21)");
+  assert.equal(at("2026-12-15")!.score, Math.exp(-14 / 21));
+  assert.deepEqual([at("2026-12-15", { fragile: true })!.percent, at("2026-12-15", { fragile: true })!.stabilityDays], [10, 6], "e^(-14/6)");
+
+  // every relapse divides the stability, never below one day
+  assert.deepEqual([0, 1, 2].map((relapseCount) => at("2026-12-01", { relapseCount })!.stabilityDays), [21, 10.5, 7]);
+  assert.deepEqual([1, 5, 50].map((relapseCount) => at("2026-12-01", { fragile: true, relapseCount })!.stabilityDays), [3, 1, 1]);
+
+  // tiers on either side of 70% and 40%
+  const days = (n: number) => at(`2026-12-${String(n + 1).padStart(2, "0")}`)!;
+  assert.deepEqual([7, 8, 19, 20].map((n) => [days(n).percent, days(n).tier]), [[72, "strong"], [68, "fading"], [40, "fading"], [39, "at_risk"]]);
+
+  assert.deepEqual([at("2028-12-01")!.score, at("2028-12-01")!.percent], [0.05, 5], "floor");
+  assert.deepEqual([at("2026-11-01")!.percent, at("2026-11-01")!.daysElapsed], [100, 0], "a session before the solve never goes above 100%");
+  for (const lastDate of [null, undefined, "", "yesterday", "2026-02-31"]) {
+    assert.equal(computeRetention({ lastDate, sessionDate: "2026-12-15", fragile: false, relapseCount: 0 }), null, String(lastDate));
+  }
+  assert.equal(at("not a date"), null);
+});
+
+// ---------------------------------------------------------------------------
+await test("14. Mini-Mock + time travel: a fading trap jumps the queue, a real solve refreshes it, no answers leak", async () => {
+  const store = await freshStore();
+  await tutor.resetDemoCohort(store);
+  const { login, post, close } = await serve(store);
+  try {
+    const rohan = await login({ userId: "rohan" });
+    const trapOf = (q: any) => data.findQuestion(q.questionId)!.misconceptionId;
+    const masteredOn = tutor.istDate(store.getStudent("rohan")!.misconceptions.bracket_expansion_power!.masteredAt!);
+    const plus = (n: number) => new Date(Date.parse(`${masteredOn}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const mock = async (sessionDate: string, more = {}) => (await post("/api/tutor/mock", { subjectId: "mathematics", sessionDate, ...more }, rohan)).json.questions;
+    const bracket = async (sessionDate: string) =>
+      (await post("/api/tutor/open", { sessionDate }, rohan)).json.student.misconceptions.find((m: any) => m.misconceptionId === "bracket_expansion_power");
+
+    // two days on: strong, so it is only the usual single check
+    let set = await mock(plus(2));
+    assert.deepEqual(set.map((q: any) => q.reviewReason), ["active_trap", "active_trap", "retired_check", "new", "new"]);
+    assert.equal((await bracket(plus(2))).retention.tier, "strong");
+
+    // fourteen days on: the same trap is fading and says why it is there
+    set = await mock(plus(14));
+    assert.deepEqual(set.map((q: any) => q.reviewReason), ["active_trap", "active_trap", "fading_memory", "new", "new"]);
+    assert.deepEqual([trapOf(set[2]), set[2].retentionPercent], ["bracket_expansion_power", 51]);
+    assert.deepEqual([(await bracket(plus(14))).retention.percent, (await bracket(plus(14))).retention.tier], [51, "fading"], "the rail shows the same number");
+    assert.doesNotMatch(JSON.stringify(set), /acceptedAnswers|canonicalAnswer|commonTrapAnswers|hintEn|reasoningChips/);
+    const open = (await post("/api/tutor/open", { sessionDate: plus(14) }, rohan)).json;
+    assert.ok(open.student.misconceptions.every((m: any) => "retention" in m === (m.status === "mastered")), "active traps get no retention number");
+
+    // OFF knows nothing about the student
+    assert.ok((await mock(plus(14), { memoryEnabled: false })).every((q: any) => !("reviewReason" in q) && !("retentionPercent" in q)));
+
+    // retire both active traps on day 14, one of them unsure: fresh traps stay behind the fading one
+    const solve = (questionId: string, sessionDate: string, confidence?: "sure" | "unsure") =>
+      tutor.submitAttempt({ studentId: "rohan", questionId, studentAnswer: data.findQuestion(questionId)!.canonicalAnswer, reasoning: "", sessionDate, confidence }, store);
+    for (const id of ["quad_1", "quad_2"]) await solve(id, plus(14), "sure");
+    for (const id of ["frac_1", "frac_2"]) await solve(id, plus(14), "unsure");
+    set = await mock(plus(14));
+    assert.deepEqual([set[0].reviewReason, trapOf(set[0])], ["fading_memory", "bracket_expansion_power"], "first in line once nothing is active");
+    assert.equal(set.filter((q: any) => /retired_check|fading_memory/.test(q.reviewReason)).length, 1);
+
+    // six days later the unsure mastery has slipped furthest, so it comes first
+    set = await mock(plus(20));
+    assert.deepEqual(set.slice(0, 2).map((q: any) => [trapOf(q), q.retentionPercent]), [["adding_denominators", 37], ["bracket_expansion_power", 39]]);
+
+    // answering the fading question right restarts its clock
+    await solve("iden_1", plus(20));
+    assert.deepEqual([(await bracket(plus(20))).retention.percent, (await bracket(plus(20))).masteredDate], [100, masteredOn]);
+    assert.equal((await bracket(plus(14))).retention.percent, 51, "a later solve doesn't rewrite an earlier day");
+    assert.ok((await mock(plus(20))).every((q: any) => trapOf(q) !== "bracket_expansion_power" || q.reviewReason !== "fading_memory"));
   } finally {
     close();
     await store.stop();
