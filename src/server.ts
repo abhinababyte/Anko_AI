@@ -35,6 +35,7 @@ import {
   redactSecrets,
   what_do_you_remember,
 } from "./memory.js";
+import { DoubtDesk, type DoubtStoreOptions, type RememberDoubt } from "./doubts.js";
 import { CohortStore, StoreConflictError, getStore } from "./store.js";
 import {
   MAX_ANSWER_CHARS,
@@ -111,6 +112,8 @@ export interface MemoryRouteOps {
 
 export interface AppOptions {
   memoryOps?: Partial<MemoryRouteOps>;
+  /** where doubts and their photos are kept; tests always use a temp folder */
+  doubts?: DoubtStoreOptions & { remember?: RememberDoubt };
 }
 
 /** One line about the local tracker, shown when Geniffy itself cannot be asked. */
@@ -124,7 +127,7 @@ function localTrackerNote(store: CohortStore, studentId: string): string {
   );
 }
 
-function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
+function memoryRouter(store: CohortStore, ops: MemoryRouteOps, doubts: DoubtDesk): Router {
   const r = Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -246,6 +249,7 @@ function memoryRouter(store: CohortStore, ops: MemoryRouteOps): Router {
   });
 
   r.delete("/me", requireStudent, async (req, res) => {
+    await doubts.settled(req.auth!.uid);
     res.json(await forgetStudentCompletely(req.auth!.uid, store));
   });
 
@@ -303,6 +307,8 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
     limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   });
 
+  const doubts = new DoubtDesk(options.doubts, options.doubts?.remember);
+
   app.disable("x-powered-by");
   app.use(express.json({ limit: "64kb" }));
 
@@ -317,9 +323,17 @@ export function createApp(store: CohortStore, options: AppOptions = {}) {
 
   app.use(
     "/api/auth",
-    authRouter({ onRegister: (uid) => store.seedStudentIfEmpty({ id: uid, attempts: [], misconceptions: {} }) })
+    authRouter({
+      onRegister: (uid) => store.seedStudentIfEmpty({ id: uid, attempts: [], misconceptions: {} }),
+      onDeleteStudent: (uid) => doubts.store.deleteStudent(uid),
+      onStudentDeleted: async (uid) => {
+        await doubts.settled(uid); // a summary still being saved would bring the erased space back
+        return (await store.forgetStudent(uid, { bestEffort: true })).remote !== "failed";
+      },
+    })
   );
-  app.use("/api/memory", memoryRouter(store, memoryOps));
+  app.use("/api/memory", memoryRouter(store, memoryOps, doubts));
+  app.use("/api/doubts", doubts.router());
 
   app.get("/api/bootstrap", (_req, res) => {
     res.json({

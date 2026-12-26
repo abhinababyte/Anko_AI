@@ -195,6 +195,33 @@ export interface Me {
   language?: Lang;
 }
 
+/** GET /api/auth/me: the signed-in person's own profile card. */
+export interface Profile extends Omit<Me, "language"> {
+  /** null for the shared demo profiles */
+  email: string | null;
+  isRegistered: boolean;
+  language: Lang | null;
+  /** students only: their Geniffy space */
+  spaceId: string | null;
+}
+
+/** A student's question to a teacher of the same exam and subject, and its solution. */
+export interface Doubt {
+  id: string;
+  studentName: string;
+  exam: ExamId;
+  subject: SubjectId;
+  questionText: string;
+  /** whether there is a photo; it comes from /api/doubts/:id/image/:kind */
+  questionImage: boolean;
+  status: "open" | "answered";
+  createdAt: string;
+  answeredAt?: string;
+  teacherName?: string;
+  solutionText?: string;
+  solutionImage: boolean;
+}
+
 export interface NewAccount {
   role: Role;
   name: string;

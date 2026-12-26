@@ -13,6 +13,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { AccountError, getAccounts, registeredTeacherScope, studentProfileOf } from "./accounts.js";
+import { studentSpaceId } from "./memory.js";
 import {
   EXAM_META,
   STUDENT_PROFILES,
@@ -78,6 +79,9 @@ export function roleFor(userId: string): Role | null {
 function sessionRoleFor(userId: string): Role | null {
   return roleFor(userId) ?? (studentProfileOf(userId) ? "student" : registeredTeacherScope(userId) ? "teacher" : null);
 }
+
+/** Name of anyone who can be signed in: a demo user or a registered account. */
+export const displayNameOf = (uid: string): string => DISPLAY_NAMES[uid] ?? getAccounts().get(uid)?.name ?? uid;
 
 export const COOKIE_NAME = "shikkhok_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12h
@@ -317,7 +321,7 @@ function meBody({ uid, role, exam, subject, exp }: SessionClaims) {
     authenticated: true,
     userId: uid,
     role,
-    displayName: DISPLAY_NAMES[uid] ?? account?.name ?? uid,
+    displayName: displayNameOf(uid),
     ...(account ? { language: account.language } : {}),
     exam: effectiveExam ?? null,
     subject: subject ?? null,
@@ -327,8 +331,29 @@ function meBody({ uid, role, exam, subject, exp }: SessionClaims) {
   };
 }
 
-/** `onRegister` prepares the new student's empty learning record. */
-export function authRouter(opts: { onRegister?: (uid: string) => Promise<void> } = {}): Router {
+/** GET /me: the session plus what the signed-in person's own profile card shows. Never a password hash. */
+function profileBody(claims: SessionClaims) {
+  const { uid, role } = claims;
+  const account = getAccounts().get(uid);
+  return {
+    ...meBody(claims),
+    email: getAccounts().emailOf(uid),
+    isRegistered: account !== null,
+    language: account?.language ?? studentProfileOf(uid)?.language ?? null,
+    spaceId: role === "student" ? studentSpaceId(uid) : null,
+  };
+}
+
+export interface AuthRouterOptions {
+  /** prepares the new student's empty learning record */
+  onRegister?: (uid: string) => Promise<void>;
+  /** runs before a student's account goes: if it fails, the account stays and they can try again */
+  onDeleteStudent?: (uid: string) => Promise<void>;
+  /** erases their learning record and memory space; false when the Geniffy space could not be erased */
+  onStudentDeleted?: (uid: string) => Promise<boolean>;
+}
+
+export function authRouter(opts: AuthRouterOptions = {}): Router {
   const r = Router();
   r.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -390,7 +415,25 @@ export function authRouter(opts: { onRegister?: (uid: string) => Promise<void> }
   });
 
   r.get("/me", requireAuth, (req, res) => {
-    res.json(meBody(req.auth!));
+    res.json(profileBody(req.auth!));
+  });
+
+  // Registered accounts only, and always the signed-in one: the demo profiles are shared, so nobody deletes them.
+  r.delete("/account", requireAuth, async (req, res) => {
+    const { uid, role } = req.auth!;
+    try {
+      if (!getAccounts().get(uid)) {
+        res.status(403).json({ error: "demo_profile", message: "Demo profiles cannot be deleted." });
+        return;
+      }
+      if (role === "student") await opts.onDeleteStudent?.(uid);
+      await getAccounts().remove(uid);
+      const memoryErased = role === "student" ? ((await opts.onStudentDeleted?.(uid)) ?? true) : true;
+      res.setHeader("Set-Cookie", clearedSessionCookie());
+      res.json({ deleted: true, ...(memoryErased ? {} : { memoryErased }) });
+    } catch (err) {
+      sendAccountError(res, err);
+    }
   });
 
   // Boot-time probe for the UI: being signed out is a normal state, so answer 200

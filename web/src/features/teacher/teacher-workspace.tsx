@@ -12,6 +12,7 @@ import { fill } from "@/lib/humanize";
 import type { Drilldown, Lang, ReopenResponse, SyncResponse, TeacherOverview, Worksheet } from "@/lib/types";
 import { useApp } from "@/state/app-state";
 import { ClassPrep } from "./class-prep";
+import { DoubtsPanel } from "./doubts-panel";
 import { KpiStrip } from "./kpi-strip";
 import { MisconceptionRadar } from "./misconception-radar";
 import { SyllabusCard } from "./plan-and-syllabus";
@@ -233,6 +234,8 @@ export function TeacherWorkspace() {
             </Select>
           </div>
         </div>
+
+        <DoubtsPanel />
 
         <div className="print-hide">
           <KpiStrip overview={overview} loading={overviewLoading} />

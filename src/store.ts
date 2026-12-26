@@ -813,18 +813,31 @@ export class CohortStore {
    * Without Geniffy there is no remote side this app can reach: local data is erased
    * and the result says the remote space was skipped.
    */
-  async forgetStudent(studentId: string): Promise<{ remote: "forgotten" | "skipped_unconfigured" }> {
+  async forgetStudent(
+    studentId: string,
+    /** a deleted account: the local record goes even when Geniffy can't be reached */
+    opts: { bestEffort?: boolean } = {}
+  ): Promise<{ remote: "forgotten" | "skipped_unconfigured" | "failed" }> {
     if (this.forgetting.has(studentId)) throw new StoreConflictError("forget already in progress");
     this.forgetting.add(studentId);
     const configured = this.mem.is_geniffy_configured();
     try {
       await Promise.allSettled([...(this.inflight.get(studentId) ?? [])]);
-      if (configured) await this.mem.forget(studentId);
+      let failed = false;
+      if (configured) {
+        try {
+          await this.mem.forget(studentId);
+        } catch (err) {
+          if (!opts.bestEffort) throw err;
+          failed = true;
+          console.error(`[store] the Geniffy space of a deleted account was not erased: ${errMsg(err)}`);
+        }
+      }
       delete this.state.students[studentId];
       this.inflight.delete(studentId);
       this.reconstructTried.add(studentId);
       await this.persist();
-      return { remote: configured ? "forgotten" : "skipped_unconfigured" };
+      return { remote: failed ? "failed" : configured ? "forgotten" : "skipped_unconfigured" };
     } finally {
       this.forgetting.delete(studentId);
     }

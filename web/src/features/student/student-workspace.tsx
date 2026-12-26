@@ -18,6 +18,7 @@ import { DEMO_START_DATE, initialSessionDate, useApp } from "@/state/app-state";
 
 import { CompareMemoryDialog } from "./compare-memory-dialog";
 import type { StepStates } from "./demo-tour";
+import { DoubtsDrawer } from "./doubts-drawer";
 import { MemoryVaultSheet } from "./memory-vault-sheet";
 import { MiniMockPanel } from "./mini-mock-panel";
 import { PromptInspector } from "./prompt-inspector";
@@ -423,14 +424,15 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
           <div className="-mx-1 mb-2 overflow-x-auto px-1 pb-1 lg:hidden">{subjectSwitcher}</div>
 
           {/* Subject header: active subject + official syllabus PDF */}
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-white/80 px-3 py-2 xl:flex-nowrap">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-white/80 px-3 py-2 2xl:flex-nowrap">
             <div className="flex min-w-0 items-baseline gap-2">
               <h1 className="font-editorial truncate text-base font-semibold tracking-[-0.01em] text-foreground">
                 {subjectName(bootstrap, activeSubject, lang) || "…"}
               </h1>
-              <span className="truncate text-xs font-semibold text-muted-foreground">{examName(bootstrap, examId, lang)}</span>
+              {/* the sidebar names the exam from lg up, so between lg and 1680px its room goes to the subject */}
+              <span className="truncate text-xs font-semibold text-muted-foreground lg:hidden min-[1680px]:inline">{examName(bootstrap, examId, lang)}</span>
             </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
               <Segmented
                 size="sm"
                 label={t("modeLabel")}
@@ -442,6 +444,7 @@ export function StudentWorkspace({ studentId }: { studentId: string }) {
                 ]}
               />
               <SyllabusPdfButtons examId={examId} subjectId={activeSubject} compact />
+              {examId && activeSubject && <DoubtsDrawer examId={examId} subjectId={activeSubject} />}
             </div>
           </div>
 

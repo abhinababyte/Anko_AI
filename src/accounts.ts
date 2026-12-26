@@ -147,6 +147,27 @@ export class AccountStore {
     return r ? publicAccount(r) : null;
   }
 
+  /** For the account's own owner only (GET /api/auth/me). */
+  emailOf(uid: string): string | null {
+    return this.byUid.get(uid)?.email ?? null;
+  }
+
+  /** Deletes the account; every cookie signed for it stops working at once. False when there is none. */
+  async remove(uid: string): Promise<boolean> {
+    this.assertReadable();
+    const record = this.byUid.get(uid);
+    if (!record) return false;
+    this.byUid.delete(uid);
+    this.byEmail.delete(record.email);
+    try {
+      await this.persist();
+    } catch (err) {
+      this.index(record);
+      throw err;
+    }
+    return true;
+  }
+
   async register(input: Record<string, unknown>): Promise<Account> {
     const { password, ...fields } = validate(input);
     this.assertReadable();

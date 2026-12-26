@@ -1,4 +1,4 @@
-import type { ExamId, Lang, Me, MemoryHistoryResponse, NewAccount, SubjectId, TutorSession } from "./types";
+import type { Doubt, ExamId, Lang, Me, MemoryHistoryResponse, NewAccount, Profile, SubjectId, TutorSession } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -130,6 +130,35 @@ export function syllabusPdfUrl(exam: ExamId, subject: SubjectId, download = fals
   if (download) q.set("download", "1");
   return `/api/syllabus/pdf?${q.toString()}`;
 }
+
+/** The signed-in person's own details, with the email of a registered account. */
+export const fetchProfile = () => api<Profile>("/api/auth/me");
+
+/** Delete the signed-in registered account and everything it owns. The server refuses this for demo profiles. */
+export const deleteAccount = () => api<{ deleted: boolean }>("/api/auth/account", { method: "DELETE" });
+
+function doubtForm(fields: Record<string, string>, image: File | null): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  if (image) form.append("image", image);
+  return form;
+}
+
+/** The student's own doubts in one subject. */
+export const fetchMyDoubts = (subject: SubjectId) =>
+  api<{ doubts: Doubt[]; answeredCount: number }>(`/api/doubts/mine?subject=${encodeURIComponent(subject)}`);
+
+/** Doubts of the teacher's locked exam and subject; the server decides which. */
+export const fetchTeacherDoubts = () => api<{ doubts: Doubt[]; openCount: number }>("/api/doubts/teacher");
+
+export const sendDoubt = (subject: SubjectId, questionText: string, image: File | null) =>
+  api<{ doubt: Doubt }>("/api/doubts", { method: "POST", body: doubtForm({ subject, questionText }, image) });
+
+export const answerDoubt = (id: string, solutionText: string, image: File | null) =>
+  api<{ doubt: Doubt }>(`/api/doubts/${encodeURIComponent(id)}/answer`, { method: "POST", body: doubtForm({ solutionText }, image) });
+
+/** Same-origin URL of a doubt's photo; the server checks the cookie on every request. */
+export const doubtImageUrl = (id: string, kind: "question" | "solution") => `/api/doubts/${encodeURIComponent(id)}/image/${kind}`;
 
 /** Clear the HttpOnly session cookie. */
 export async function logoutUser(): Promise<void> {

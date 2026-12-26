@@ -79,7 +79,9 @@ Practice apps and generic chatbots score right or wrong answers, then immediatel
 - **Voice input** in English, বাংলা, and Banglish modes for reasoning, **Ask অঙ্ক AI**, and the Mini-Mock, using the browser's own Web Speech API where it is supported ([voice-mic-button.tsx](web/src/components/voice-mic-button.tsx)).
 - **Separate addresses:** `/`, `/login`, `/student/<exam>/<subject>`, and `/teacher/<exam>/<subject>` on the native History API, with no router package ([routes.ts](web/src/lib/routes.ts)). An address never grants access; the signed cookie decides.
 - **Student and teacher accounts** at `/login`: registration and sign-in with Argon2id password hashes (`Bun.password`). A student gets their own `student_u_<id>` Geniffy space; a teacher is locked to the exam and subject they chose and sees that exam's demo class ([src/accounts.ts](src/accounts.ts), [account-login-page.tsx](web/src/features/auth/account-login-page.tsx)). The 1-click demo profiles stay on `/`.
-- **Honest limit:** accounts live in one local file, `data/users.json`. That is demo-grade persistence: a redeploy without a mounted volume erases them, and there is no password reset, email verification, or sign-in rate limit yet.
+- **Doubt Solve:** a student sends typed text or a photo to teachers of the same exam and subject, and gets a typed or photo solution back. Every other student and teacher gets `403`, photos included ([src/doubts.ts](src/doubts.ts)).
+- **Account menu:** profile details, sign out, and Delete Account, which erases a registered student's account, doubts, photos, learning record, and Geniffy space. The shared demo profiles can't be deleted.
+- **Honest limit:** accounts and doubts live in local files (`data/users.json`, `data/doubts.json`, `data/doubt-uploads/`). That is demo-grade persistence: a redeploy without a mounted volume erases them, and there is no password reset, email verification, or sign-in rate limit yet.
 
 ### Teacher cockpit
 
@@ -168,6 +170,7 @@ flowchart LR
 ├── src/
 │   ├── memory.ts                # ONLY file importing geniffy SDK
 │   ├── auth.ts                  # HMAC-SHA256 signed HttpOnly cookie sessions & RBAC
+│   ├── doubts.ts                # student → teacher doubts and private photos, scoped to one exam + subject
 │   ├── accounts.ts              # registered student and teacher accounts (Argon2id hashes in data/users.json)
 │   ├── store.ts                 # atomic disk cache + background extraction/correction reconciler
 │   ├── tutor.ts                 # deterministic grading, memory-grounded tutor, Mini-Mock & teacher radar/Ask
@@ -189,7 +192,7 @@ flowchart LR
 │           ├── student/         # practice sheet, memory rail, Memory Vault, Mini-Mock, OFF/ON compare
 │           └── teacher/         # radar, drill-down, Class Prep, syllabus, worksheet
 ├── public/                      # production frontend bundle served by src/server.ts
-└── tests/                       # 5 suites (48 tests): memory, tutor, teacher, inspector, auth-accounts
+└── tests/                       # 6 suites (56 tests): memory, tutor, teacher, inspector, auth-accounts, doubts
 ```
 
 ## Run it locally
@@ -210,11 +213,11 @@ bun run start
 Open `http://localhost:3000`.
 
 - **Hot reload:** `bun run dev` (API) and `bun run dev:web` (Vite on `:5173`, proxying `/api` to `:3000`).
-- **Docker / cloud deployment:** Includes [Dockerfile](Dockerfile). Set `GENIFFY_API_KEY`, a 32+ character random `SESSION_SECRET`, and optionally `GEMINI_API_KEY` / `OPENAI_API_KEY` in the host environment (`NODE_ENV=production` requires `SESSION_SECRET`). On first boot without `data/cohort_state.json`, the container automatically seeds idempotently before starting `src/server.ts`. Mount a volume for registered accounts and point `ANKO_USERS_FILE` at it (default `data/users.json`) if they must survive a redeploy.
-- **Typechecks & full test suite (48 tests across 5 suites):**
+- **Docker / cloud deployment:** Includes [Dockerfile](Dockerfile). Set `GENIFFY_API_KEY`, a 32+ character random `SESSION_SECRET`, and optionally `GEMINI_API_KEY` / `OPENAI_API_KEY` in the host environment (`NODE_ENV=production` requires `SESSION_SECRET`). On first boot without `data/cohort_state.json`, the container automatically seeds idempotently before starting `src/server.ts`. Mount a volume for registered accounts and point `ANKO_USERS_FILE` at it (default `data/users.json`) if they must survive a redeploy; `ANKO_DOUBTS_FILE` and `ANKO_DOUBT_UPLOADS_DIR` do the same for doubts.
+- **Typechecks & full test suite (56 tests across 6 suites):**
   - `bun run typecheck`
   - `bun run typecheck:web`
-  - `bun run test` — runs [tests/memory.test.ts](tests/memory.test.ts), [tests/tutor.test.ts](tests/tutor.test.ts), [tests/teacher.test.ts](tests/teacher.test.ts), [tests/inspector.test.ts](tests/inspector.test.ts), and [tests/auth-accounts.test.ts](tests/auth-accounts.test.ts) (memory test 4 runs a live Geniffy roundtrip on a throwaway `selftest_*` space when `GENIFFY_API_KEY` is set, then forgets it).
+  - `bun run test` — runs [tests/memory.test.ts](tests/memory.test.ts), [tests/tutor.test.ts](tests/tutor.test.ts), [tests/teacher.test.ts](tests/teacher.test.ts), [tests/inspector.test.ts](tests/inspector.test.ts), [tests/auth-accounts.test.ts](tests/auth-accounts.test.ts), and [tests/doubts.test.ts](tests/doubts.test.ts) (memory test 4 runs a live Geniffy roundtrip on a throwaway `selftest_*` space when `GENIFFY_API_KEY` is set, then forgets it).
 
 Never commit `.env`. Keep `GENIFFY_API_KEY` in server code only.
 

@@ -1,5 +1,5 @@
-import { Database, LogOut, ShieldCheck, UserRound } from "lucide-react";
-import { useState } from "react";
+import { Database, ShieldCheck, UserRound } from "lucide-react";
+import { ProfileMenu } from "@/components/profile-menu";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import type { Lang } from "@/lib/types";
@@ -9,8 +9,7 @@ import { DemoTour } from "@/features/student/demo-tour";
 import { useApp } from "@/state/app-state";
 
 export function AppHeader() {
-  const { t, lang, setLang, user, bootstrap, signOut, setMemoryVaultOpen, studentStepper, subjectId } = useApp();
-  const [signingOut, setSigningOut] = useState(false);
+  const { t, lang, setLang, user, bootstrap, setMemoryVaultOpen, studentStepper, subjectId } = useApp();
 
   const studentProfile = user?.role === "student" ? bootstrap?.students.find((s) => s.id === user.userId) : null;
   const examLabel = examName(bootstrap, user?.exam ?? studentProfile?.examId, lang) || user?.examLabel || studentProfile?.exam;
@@ -19,14 +18,6 @@ export function AppHeader() {
     (user?.role === "teacher" && lang === "bn" && bootstrap?.teachers.find((x) => x.id === user.userId)?.nameBn) || user?.displayName;
   const studentSubject = user?.role === "student" ? subjectName(bootstrap, subjectId, lang) : null;
 
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await signOut();
-    } finally {
-      setSigningOut(false);
-    }
-  };
 
   return (
     <header className="print-hide sticky top-0 z-30 border-b border-border bg-background/92 backdrop-blur-[6px]">
@@ -72,7 +63,7 @@ export function AppHeader() {
           )}
         </div>
 
-        {/* Right: Demo Tour (Student) + EN/বাংলা + Memory Vault (Student) + Sign Out */}
+        {/* Right: Demo Tour (Student) + EN/বাংলা + Memory Vault (Student) + account menu */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {user?.role === "student" && studentStepper && <DemoTour stepper={studentStepper} />}
           <Segmented<Lang>
@@ -101,21 +92,7 @@ export function AppHeader() {
             </Button>
           )}
 
-          {user && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 bg-white px-2.5 text-xs"
-              onClick={() => void handleSignOut()}
-              disabled={signingOut}
-              aria-label={t("signOutBtn")}
-              title={t("signOutBtn")}
-            >
-              <LogOut className="size-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{t("signOutBtn")}</span>
-            </Button>
-          )}
+          {user && <ProfileMenu name={displayName ?? user.userId} examLabel={examLabel} subjectLabel={lockedSubject} />}
         </div>
       </div>
     </header>

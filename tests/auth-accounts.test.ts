@@ -272,7 +272,8 @@ await test("8. register a teacher: locked to one exam and subject, same access a
   assert.match(saved.passwordHash, /^\$argon2id\$/);
   assert.deepEqual([saved.uid, saved.role, saved.exam, saved.subject], [teacherId, "teacher", "wbjee", "physics"]);
   assert.deepEqual(Object.keys(store.getAllStudents()).sort(), studentsBefore, "a teacher has no learning record");
-  assert.deepEqual((await get("/api/auth/me", teacherCookie)).json, user);
+  const { email, isRegistered, spaceId, ...me } = (await get("/api/auth/me", teacherCookie)).json;
+  assert.deepEqual([me, email, isRegistered, spaceId], [user, "sourav.pal@example.com", true, null]);
 
   // the same class, worksheet and drill-down as a demo teacher with the same lock
   const demo = (await post("/api/auth/login", { userId: "anirban", exam: "wbjee", subject: "physics" })).cookie;
